@@ -1,0 +1,116 @@
+{
+  "service_name": "auth-service",
+  "version": "v1.0",
+  "autonomy_level": "L3",
+  "service_criticality": 0.7,
+  "maintenance_freeze": false,
+  "weights": {
+    "w1": 0.4,
+    "w2": 0.2,
+    "w3": 0.2,
+    "w4": 0.2
+  },
+  "thresholds": {
+    "human_approval": 0.45,
+    "min_confidence": 0.6,
+    "l4_human_approval": 0.55
+  },
+  "actions": {
+    "restart_process": {
+      "allowed": true,
+      "base_risk": 0.22,
+      "max_blast_radius": 2,
+      "permitted_roles": [
+        "AUTO",
+        "SRE",
+        "SRE-LEAD",
+        "ADMIN"
+      ],
+      "permitted_param_overrides": [
+        "graceful"
+      ]
+    },
+    "scale_out": {
+      "allowed": true,
+      "base_risk": 0.25,
+      "max_blast_radius": 2,
+      "permitted_roles": [
+        "AUTO",
+        "SRE",
+        "SRE-LEAD",
+        "ADMIN"
+      ],
+      "permitted_param_overrides": [
+        "replicas"
+      ]
+    },
+    "clear_cache": {
+      "allowed": true,
+      "base_risk": 0.18,
+      "max_blast_radius": 1,
+      "permitted_roles": [
+        "AUTO",
+        "SRE",
+        "SRE-LEAD",
+        "ADMIN"
+      ],
+      "permitted_param_overrides": [
+        "scope"
+      ]
+    },
+    "rotate_logs": {
+      "allowed": true,
+      "base_risk": 0.15,
+      "max_blast_radius": 2,
+      "permitted_roles": [
+        "AUTO",
+        "SRE",
+        "SRE-LEAD",
+        "ADMIN"
+      ],
+      "permitted_param_overrides": [
+        "retention_days"
+      ]
+    },
+    "free_disk": {
+      "allowed": true,
+      "base_risk": 0.25,
+      "max_blast_radius": 1,
+      "permitted_roles": [
+        "AUTO",
+        "SRE",
+        "SRE-LEAD",
+        "ADMIN"
+      ],
+      "permitted_param_overrides": [
+        "target"
+      ]
+    },
+    "rollback_release": {
+      "allowed": true,
+      "base_risk": 0.65,
+      "max_blast_radius": 4,
+      "permitted_roles": [
+        "AUTO",
+        "SRE",
+        "SRE-LEAD",
+        "ADMIN"
+      ],
+      "permitted_param_overrides": [
+        "target_version"
+      ]
+    },
+    "change_db_config": {
+      "allowed": true,
+      "base_risk": 0.72,
+      "max_blast_radius": 4,
+      "permitted_roles": [
+        "SRE-LEAD",
+        "ADMIN"
+      ],
+      "permitted_param_overrides": [
+        "max_pool_size"
+      ]
+    }
+  }
+}

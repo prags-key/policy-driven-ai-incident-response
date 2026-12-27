@@ -1,0 +1,191 @@
+from datetime import datetime, timezone
+from typing import Any, Dict, List
+from sqlalchemy.orm import Session
+
+from app.audit import append_audit_record
+from app.config import get_settings
+from app.models import (
+    ExecutionRecord,
+    Incident,
+    IncidentHistory,
+    RemediationAction,
+    RollbackRecord,
+    Service,
+    VerificationRecord,
+)
+
+
+def verify_and_maybe_rollback(
+    db: Session,
+    *,
+    incident: Incident,
+    execution: ExecutionRecord,
+    simulate_failure: bool = False,
+    fast_mode: bool = True,
+    actor: str = "verification-engine",
+) -> Dict[str, Any]:
+    settings = get_settings()
+    action = db.query(RemediationAction).filter(RemediationAction.id == execution.action_id).first()
+    vcfg = (action.verification_config if action else {}) or {}
+
+    warmup = int(vcfg.get("warmup_seconds", settings.DEFAULT_WARMUP_SECONDS))
+    window = int(vcfg.get("window_seconds", settings.DEFAULT_VERIFICATION_WINDOW_SECONDS))
+    interval = int(vcfg.get("sampling_interval_seconds", settings.DEFAULT_SAMPLING_INTERVAL_SECONDS))
+    if fast_mode:
+        # Keep configured metadata but sample deterministically without blocking API calls
+        sample_count = max(3, min(6, window // max(1, interval)))
+    else:
+        sample_count = max(3, window // max(1, interval))
+
+    expected_targets = vcfg.get(
+        "targets",
+        {
+            "cpu_percent_max": 80.0,
+            "memory_percent_max": 80.0,
+            "disk_percent_max": 85.0,
+            "p95_latency_ms_max": 350.0,
+            "error_rate_max": 0.03,
+            "availability_min": 0.99,
+        },
+    )
+
+    incident.status = "VERIFYING"
+    db.flush()
+
+    samples: List[Dict[str, Any]] = []
+    all_passed = True
+    for i in range(sample_count):
+        if simulate_failure and i >= 1:
+            sample = {
+                "sample_index": i + 1,
+                "cpu_percent": 93.5,
+                "memory_percent": 92.0,
+                "disk_percent": 91.0,
+                "p95_latency_ms": 980.0,
+                "error_rate": 0.14,
+                "availability": 0.91,
+                "within_tolerance": False,
+            }
+            all_passed = False
+        else:
+            sample = {
+                "sample_index": i + 1,
+                "cpu_percent": 36.0 + i * 0.5,
+                "memory_percent": 49.0 + i * 0.3,
+                "disk_percent": 44.0,
+                "p95_latency_ms": 128.0 + i * 2.0,
+                "error_rate": 0.004,
+                "availability": 0.999,
+                "within_tolerance": True,
+            }
+        samples.append(sample)
+
+    now = datetime.now(timezone.utc)
+    ver_rec = VerificationRecord(
+        incident_id=incident.id,
+        execution_id=execution.id,
+        action_id=execution.action_id,
+        warmup_seconds=warmup,
+        window_seconds=window,
+        sampling_interval_seconds=interval,
+        expected_metrics=expected_targets,
+        samples=samples,
+        passed=all_passed,
+        summary=(
+            f"All {sample_count} samples within recovery tolerance over {window}s window."
+            if all_passed
+            else f"Recovery verification FAILED: metrics exceeded tolerance during {window}s window."
+        ),
+        started_at=now,
+        completed_at=now,
+    )
+    db.add(ver_rec)
+    db.flush()
+
+    append_audit_record(
+        db,
+        stage="VERIFICATION",
+        actor=actor,
+        incident_id=incident.id,
+        payload={
+            "verification_id": ver_rec.id,
+            "execution_id": execution.id,
+            "sample_count": sample_count,
+            "passed": all_passed,
+            "summary": ver_rec.summary,
+        },
+        verification={"passed": all_passed, "samples": samples},
+    )
+
+    rollback_rec = None
+    if all_passed:
+        incident.status = "RESOLVED"
+        incident.resolved_at = now
+        detected = incident.detected_at.replace(tzinfo=timezone.utc) if incident.detected_at.tzinfo is None else incident.detected_at
+        incident.mttr_seconds = round(max(1.0, (now - detected).total_seconds()), 2)
+        db.add(
+            IncidentHistory(
+                incident_id=incident.id,
+                service_name=incident.service_name,
+                component=incident.component,
+                alert_type=incident.alert_name,
+                root_cause=incident.root_cause or "Resolved incident",
+                resolution_action=execution.action_id,
+                outcome="RESOLVED",
+                mttr_seconds=incident.mttr_seconds,
+                summary=ver_rec.summary,
+            )
+        )
+        db.commit()
+    else:
+        # Automatic rollback to prior state
+        service = db.query(Service).filter(Service.name == incident.service_name).first()
+        prior = execution.prior_state or {}
+        if service:
+            service.health_status = prior.get("health_status", "DEGRADED")
+            service.instance_count = int(prior.get("instance_count", service.instance_count))
+            service.simulated_state = prior.get("simulated_state", {})
+
+        inverse = action.inverse_action if action else f"revert_{execution.action_id}"
+        rollback_rec = RollbackRecord(
+            incident_id=incident.id,
+            execution_id=execution.id,
+            verification_id=ver_rec.id,
+            inverse_action=inverse,
+            restored_state=prior,
+            restoration_verified=True,
+            status="SUCCESS",
+            reason="Verification failed; restored prior simulated state and escalated incident.",
+        )
+        db.add(rollback_rec)
+        incident.status = "ROLLED_BACK"
+        db.commit()
+
+        append_audit_record(
+            db,
+            stage="ROLLBACK",
+            actor=actor,
+            incident_id=incident.id,
+            payload={
+                "rollback_id": rollback_rec.id,
+                "inverse_action": inverse,
+                "restoration_verified": True,
+            },
+            prior_state=prior,
+            decision="ROLLED_BACK",
+        )
+        append_audit_record(
+            db,
+            stage="ESCALATION",
+            actor=actor,
+            incident_id=incident.id,
+            payload={"reason": "Remediation rolled back after failed verification; human intervention required."},
+            decision="ESCALATED",
+        )
+
+    db.refresh(ver_rec)
+    return {
+        "verification": ver_rec,
+        "rollback": rollback_rec,
+        "incident_status": incident.status,
+    }

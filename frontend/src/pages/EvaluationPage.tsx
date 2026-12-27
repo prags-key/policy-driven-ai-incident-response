@@ -1,0 +1,188 @@
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Download, Play } from 'lucide-react';
+import { api } from '../services/api';
+import { ServiceInfo } from '../types';
+
+export const EvaluationPage: React.FC = () => {
+  const qc = useQueryClient();
+  const [scenarioKey, setScenarioKey] = useState('memory_leak');
+  const [serviceName, setServiceName] = useState('checkout-api');
+  const [intensity, setIntensity] = useState(1.0);
+  const [seed, setSeed] = useState(42);
+  const [mode, setMode] = useState<'policy_driven' | 'manual' | 'rule_based' | 'unguarded_llm'>('policy_driven');
+  const [simFail, setSimFail] = useState(false);
+  const [lastResult, setLastResult] = useState<any>(null);
+
+  const { data: scenarios } = useQuery({
+    queryKey: ['scenarios'],
+    queryFn: async () => (await api.get('/evaluation/scenarios')).data,
+  });
+
+  const { data: services } = useQuery<ServiceInfo[]>({
+    queryKey: ['services'],
+    queryFn: async () => (await api.get('/services')).data,
+  });
+
+  const { data: metrics } = useQuery({
+    queryKey: ['evaluation-metrics'],
+    queryFn: async () => (await api.get('/evaluation/metrics')).data,
+  });
+
+  const runMutation = useMutation({
+    mutationFn: async () =>
+      (
+        await api.post('/evaluation/run', {
+          scenario_key: scenarioKey,
+          service_name: serviceName,
+          intensity,
+          seed,
+          comparison_mode: mode,
+          simulate_verification_failure: simFail,
+        })
+      ).data,
+    onSuccess: (res) => {
+      setLastResult(res);
+      qc.invalidateQueries({ queryKey: ['evaluation-metrics'] });
+      qc.invalidateQueries({ queryKey: ['incidents'] });
+      qc.invalidateQueries({ queryKey: ['analytics-overview'] });
+    },
+  });
+
+  const handleExportCsv = async () => {
+    const resp = await api.get('/evaluation/export', { responseType: 'blob' });
+    const url = window.URL.createObjectURL(new Blob([resp.data]));
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', 'incident_evaluation_report.csv');
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-white">Fault Injection & Evaluation</h1>
+          <p className="text-sm text-slate-400">Simulate all 8 research scenarios & compare baselines (unguarded LLM runs in isolated non-executing mode)</p>
+        </div>
+        <button
+          onClick={handleExportCsv}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-medium"
+        >
+          <Download className="w-4 h-4" /> Export CSV
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="bg-[#0b1220] border border-slate-800/80 rounded-xl p-5 space-y-4">
+          <h2 className="text-sm font-semibold text-white">Experiment Configuration</h2>
+          <div>
+            <label className="block text-xs text-slate-400 mb-1">Fault Scenario</label>
+            <select
+              value={scenarioKey}
+              onChange={(e) => setScenarioKey(e.target.value)}
+              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+            >
+              {(scenarios || []).map((s: any) => (
+                <option key={s.key} value={s.key}>{s.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs text-slate-400 mb-1">Target Service</label>
+            <select
+              value={serviceName}
+              onChange={(e) => setServiceName(e.target.value)}
+              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+            >
+              {(services || []).map((s) => (
+                <option key={s.name} value={s.name}>{s.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs text-slate-400 mb-1">Comparison Mode</label>
+            <select
+              value={mode}
+              onChange={(e) => setMode(e.target.value as any)}
+              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+            >
+              <option value="policy_driven">D. Proposed Policy-Driven Framework</option>
+              <option value="manual">A. Manual Response Baseline (Simulated)</option>
+              <option value="rule_based">B. Rule-Based Auto-Remediation (Simulated)</option>
+              <option value="unguarded_llm">C. Unguarded LLM (Isolated Non-Executing)</option>
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Intensity ({intensity})</label>
+              <input
+                type="number"
+                step="0.1"
+                min="0.2"
+                max="2.0"
+                value={intensity}
+                onChange={(e) => setIntensity(parseFloat(e.target.value) || 1.0)}
+                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Random Seed</label>
+              <input
+                type="number"
+                value={seed}
+                onChange={(e) => setSeed(parseInt(e.target.value, 10) || 42)}
+                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+              />
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={simFail}
+              onChange={(e) => setSimFail(e.target.checked)}
+              className="rounded border-slate-700 bg-slate-900"
+            />
+            Simulate Verification Failure (Triggers Automatic Rollback)
+          </label>
+          <button
+            onClick={() => runMutation.mutate()}
+            disabled={runMutation.isPending}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-sm"
+          >
+            <Play className="w-4 h-4" />
+            {runMutation.isPending ? 'Running Simulation...' : 'Trigger Fault & Run'}
+          </button>
+        </div>
+
+        <div className="lg:col-span-2 space-y-6">
+          <div className="bg-[#0b1220] border border-slate-800/80 rounded-xl p-5">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-sm font-semibold text-white">Observed Evaluation Metrics (Database-Backed)</h2>
+              <span className="text-[11px] font-mono text-cyan-400">Incidents: {metrics?.total_incidents ?? 0}</span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+              {Object.entries(metrics?.metrics || {}).map(([k, v]) => (
+                <div key={k} className="p-3 rounded-lg bg-slate-900/70 border border-slate-800">
+                  <div className="text-slate-400 capitalize">{k.replace(/_/g, ' ')}</div>
+                  <div className="text-base font-mono font-bold text-white mt-0.5">{String(v)}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {lastResult && (
+            <div className="bg-[#0b1220] border border-slate-800/80 rounded-xl p-5">
+              <h2 className="text-sm font-semibold text-cyan-400 mb-2">Latest Run Output</h2>
+              <pre className="text-xs text-slate-300 bg-slate-950 p-3 rounded-lg overflow-x-auto">
+                {JSON.stringify(lastResult, null, 2)}
+              </pre>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

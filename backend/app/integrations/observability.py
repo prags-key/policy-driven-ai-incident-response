@@ -182,7 +182,10 @@ class PrometheusCollector:
             )
 
             # 4. Backend HTTP p95 latency & error rate (Prometheus instrumented)
-            lat_q = self.query_instant('histogram_quantile(0.95, sum by (le) (rate(aegis_http_request_duration_seconds_bucket[5m]))) * 1000')
+            # Exclude long-running synchronous orchestration endpoints (/alerts, /evaluation/run) from API HTTP latency p95
+            lat_q = self.query_instant('histogram_quantile(0.95, sum by (le) (rate(aegis_http_request_duration_seconds_bucket{path!~"/alerts|/evaluation/run|/evaluation/compare"}[5m]))) * 1000')
+            if not lat_q["ok"]:
+                lat_q = self.query_instant('histogram_quantile(0.95, sum by (le) (rate(aegis_http_request_duration_seconds_bucket[5m]))) * 1000')
             live_metrics["p95_latency_ms"] = (
                 _metric_envelope(round(lat_q["value"], 4), "ms", "prometheus", "LIVE", "backend", lat_q.get("timestamp"))
                 if lat_q["ok"]

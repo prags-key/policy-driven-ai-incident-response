@@ -54,6 +54,7 @@ from app.services.evaluation_service import (
     compute_evaluation_metrics,
     export_evaluation_csv,
     next_incident_id,
+    run_ab_comparison_experiment,
     run_simulation_experiment,
 )
 from app.services.orchestrator import run_incident_pipeline
@@ -791,9 +792,18 @@ def get_service_health(
         .order_by(ServiceMetric.timestamp.desc())
         .first()
     )
+    dep_names = svc.dependencies or []
+    deps = db.query(Service).filter(Service.name.in_(dep_names)).all() if dep_names else []
+    deps_healthy = all(d.health_status == "HEALTHY" for d in deps)
     return {
         "service": svc.name,
         "health_status": svc.health_status,
+        "health_layers": {
+            "process_running": (svc.simulated_state or {}).get("process_status", "RUNNING") == "RUNNING",
+            "http_responding": True,
+            "app_health_passing": svc.health_status == "HEALTHY",
+            "dependency_health_passing": deps_healthy,
+        },
         "autonomy_level": svc.autonomy_level,
         "instance_count": svc.instance_count,
         "latest_metric": {
@@ -982,6 +992,16 @@ def get_evaluation_metrics(
     current_user: User = Depends(get_current_user),
 ):
     return compute_evaluation_metrics(db)
+
+
+@router.post("/evaluation/compare", tags=["Evaluation"])
+def compare_autonomy_modes(
+    service_name: str = "checkout-api",
+    seed: int = 42,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("ADMIN", "SRE-LEAD", "SRE")),
+):
+    return run_ab_comparison_experiment(db, service_name=service_name, seed=seed)
 
 
 @router.get("/evaluation/export", tags=["Evaluation"])

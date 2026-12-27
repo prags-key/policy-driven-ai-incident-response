@@ -17,6 +17,16 @@ export const EvaluationPage: React.FC = () => {
   const [mode, setMode] = useState<'policy_driven' | 'manual' | 'rule_based' | 'unguarded_llm'>('policy_driven');
   const [simFail, setSimFail] = useState(false);
   const [lastResult, setLastResult] = useState<any>(null);
+  const [compareResult, setCompareResult] = useState<any>(null);
+
+  const compareMutation = useMutation({
+    mutationFn: async () => (await api.post(`/evaluation/compare?service_name=${serviceName}&seed=${seed}`)).data,
+    onSuccess: (res) => {
+      setCompareResult(res);
+      qc.invalidateQueries({ queryKey: ['evaluation-metrics'] });
+      qc.invalidateQueries({ queryKey: ['incidents'] });
+    },
+  });
 
   const { data: scenarios } = useQuery({
     queryKey: ['scenarios'],
@@ -177,6 +187,15 @@ export const EvaluationPage: React.FC = () => {
             <Play className="w-4 h-4" />
             {!canRunSim ? 'Read-Only Role' : runMutation.isPending ? 'Running Simulation...' : 'Trigger Fault & Run'}
           </button>
+          {canRunSim && (
+            <button
+              onClick={() => compareMutation.mutate()}
+              disabled={compareMutation.isPending}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-blue-500/20 hover:bg-blue-500/30 border border-blue-500/40 text-blue-300 font-semibold text-xs disabled:opacity-50"
+            >
+              {compareMutation.isPending ? 'Running A/B/C Modes...' : 'Compare A (L0) / B (L2) / C (L3) Across All 8 Scenarios'}
+            </button>
+          )}
         </div>
 
         <div className="lg:col-span-2 space-y-6">
@@ -201,6 +220,24 @@ export const EvaluationPage: React.FC = () => {
               <pre className="text-xs text-slate-300 bg-slate-950 p-3 rounded-lg overflow-x-auto">
                 {JSON.stringify(lastResult, null, 2)}
               </pre>
+            </div>
+          )}
+
+          {compareResult && (
+            <div className="bg-[#0b1220] border border-slate-800/80 rounded-xl p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-blue-300">A / B / C Autonomy Mode Comparison (8 Scenarios Each)</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                {Object.entries(compareResult.modes || {}).map(([mName, mData]: [string, any]) => (
+                  <div key={mName} className="p-3 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1">
+                    <div className="font-mono font-bold text-cyan-300">{mName} ({mData.autonomy_level})</div>
+                    <div>Resolved: <b className="text-emerald-400">{mData.resolved_count}</b> / {mData.scenarios_run}</div>
+                    <div>Pending Approval: <b className="text-amber-300">{mData.pending_approval_count}</b></div>
+                    <div>Escalated: <b className="text-slate-300">{mData.escalated_count}</b></div>
+                    <div>Human Escalation Rate: <b className="text-white">{(mData.human_escalation_rate * 100).toFixed(1)}%</b></div>
+                    <div>Unsafe Action Rate: <b className="text-emerald-400">{(mData.unsafe_action_rate * 100).toFixed(1)}%</b></div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>

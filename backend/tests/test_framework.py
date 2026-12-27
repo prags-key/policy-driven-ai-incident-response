@@ -573,3 +573,23 @@ def test_verification_inconclusive_on_unavailable_metrics(monkeypatch):
         assert res["incident_status"] == "ESCALATED"
     finally:
         db.close()
+
+
+def test_service_health_layers_and_ab_comparison(client: TestClient):
+    lead_tok = get_token(client, "sre_lead", "SreLead@123")
+    headers = {"Authorization": f"Bearer {lead_tok}"}
+
+    # 4-layer health breakdown
+    sh = client.get("/services/checkout-api/health", headers=headers)
+    assert sh.status_code == 200
+    layers = sh.json()["health_layers"]
+    assert set(layers.keys()) == {"process_running", "http_responding", "app_health_passing", "dependency_health_passing"}
+
+    # Repeatable A/B/C comparison across all 8 scenarios
+    cmp_resp = client.post("/evaluation/compare?service_name=checkout-api&seed=42", headers=headers)
+    assert cmp_resp.status_code == 200
+    modes = cmp_resp.json()["modes"]
+    assert "A_observe_only" in modes and "B_recommend_only" in modes and "C_governed_autonomous" in modes
+    assert modes["A_observe_only"]["resolved_count"] == 0
+    assert modes["B_recommend_only"]["resolved_count"] == 0
+    assert modes["C_governed_autonomous"]["resolved_count"] >= 4

@@ -10,6 +10,7 @@ HTTP_REQUEST_DURATION = Histogram(
     "aegis_http_request_duration_seconds",
     "HTTP request latency in seconds",
     ["method", "path"],
+    buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.35, 0.5, 0.75, 1.0, 1.5, 2.5, 5.0, 10.0),
 )
 HTTP_ERROR_COUNT = Counter(
     "aegis_http_errors_total",
@@ -72,11 +73,17 @@ SERVICE_HEALTH_GAUGE = Gauge(
     "Monitored service health (1=HEALTHY, 0.5=DEGRADED, 0=DOWN)",
     ["service"],
 )
+SERVICE_DEPENDENCY_HEALTH_GAUGE = Gauge(
+    "aegis_service_dependency_health",
+    "Dependency health status for monitored service (1=all healthy, 0=degraded)",
+    ["service"],
+)
 
 
-def set_service_health_metric(service_name: str, health_status: str) -> None:
+def set_service_health_metric(service_name: str, health_status: str, deps_healthy: bool = True) -> None:
     val = 1.0 if health_status == "HEALTHY" else (0.5 if health_status == "DEGRADED" else 0.0)
     SERVICE_HEALTH_GAUGE.labels(service=service_name).set(val)
+    SERVICE_DEPENDENCY_HEALTH_GAUGE.labels(service=service_name).set(1.0 if deps_healthy else 0.0)
 
 
 def render_prometheus_metrics():

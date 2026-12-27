@@ -275,7 +275,8 @@ def collect_evidence_bundle(
     metrics_summary = _compute_metric_summary(db, incident.service_name, window_minutes, scenario_key=scenario_key)
     metrics_summary["collection_status"] = prom_structured["collection_status"]
     metrics_summary["envelopes"] = prom_structured["metrics"]
-    evidence_completeness = "PARTIAL" if prom_structured["collection_status"] in ("UNAVAILABLE", "PARTIAL_LIVE") else "COMPLETE"
+    stale_count = sum(1 for m in prom_structured["metrics"].values() if m.get("detail") == "stale_sample")
+    evidence_completeness = "PARTIAL" if (prom_structured["collection_status"] in ("UNAVAILABLE", "PARTIAL_LIVE") or stale_count > 0) else "COMPLETE"
 
     svc = db.query(Service).filter(Service.name == incident.service_name).first()
     health_status = svc.health_status if svc else "DEGRADED"
@@ -346,6 +347,7 @@ def collect_evidence_bundle(
         "topology_hop_limit": hop_limit,
         "log_source": log_source,
         "metric_collection_status": prom_structured["collection_status"],
+        "stale_evidence_count": stale_count,
         "evidence_completeness": evidence_completeness,
         "topology": topology,
         "evidence_items": evidence_items,

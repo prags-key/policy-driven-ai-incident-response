@@ -3,8 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Brain, Play } from 'lucide-react';
 import { api } from '../services/api';
 import { Incident } from '../types';
+import { useAuth } from '../contexts/AuthContext';
+import { ROLE_PERMISSIONS } from '../utils/permissions';
 
 export const AnalysisPage: React.FC = () => {
+  const { user } = useAuth();
+  const canAnalyze = ROLE_PERMISSIONS.canAnalyze(user?.role);
   const qc = useQueryClient();
   const [selectedId, setSelectedId] = useState('');
 
@@ -47,14 +51,16 @@ export const AnalysisPage: React.FC = () => {
               <option key={i.id} value={i.id}>{i.id} — {i.alert_name}</option>
             ))}
           </select>
-          <button
-            onClick={() => analyzeMutation.mutate()}
-            disabled={!activeId || analyzeMutation.isPending}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-sm disabled:opacity-50"
-          >
-            <Play className="w-4 h-4" />
-            {analyzeMutation.isPending ? 'Analyzing...' : 'Run AI Analysis'}
-          </button>
+          {canAnalyze && (
+            <button
+              onClick={() => analyzeMutation.mutate()}
+              disabled={!activeId || analyzeMutation.isPending}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-sm disabled:opacity-50"
+            >
+              <Play className="w-4 h-4" />
+              {analyzeMutation.isPending ? 'Analyzing...' : 'Run AI Analysis'}
+            </button>
+          )}
         </div>
       </div>
 

@@ -14,18 +14,19 @@ import {
   Wrench,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { hasRole, Role } from '../utils/permissions';
 
-const navItems = [
-  { to: '/', label: 'Overview', icon: LayoutDashboard },
-  { to: '/incidents', label: 'Incidents', icon: AlertTriangle },
-  { to: '/analysis', label: 'AI Root Cause', icon: Brain },
-  { to: '/approvals', label: 'Human Approvals', icon: CheckCircle2 },
-  { to: '/policies', label: 'Policy Engine', icon: ShieldCheck },
-  { to: '/remediation', label: 'Remediation', icon: Wrench },
-  { to: '/verification', label: 'Verification & Rollback', icon: Activity },
-  { to: '/evaluation', label: 'Fault Simulation', icon: FlaskConical },
-  { to: '/audit', label: 'Audit Trail', icon: FileSearch },
-  { to: '/settings', label: 'Settings', icon: Settings },
+const navItems: { to: string; label: string; icon: React.ComponentType<{ className?: string }>; roles: Role[] }[] = [
+  { to: '/', label: 'Overview', icon: LayoutDashboard, roles: ['ADMIN', 'SRE-LEAD', 'SRE', 'VIEWER'] },
+  { to: '/incidents', label: 'Incidents', icon: AlertTriangle, roles: ['ADMIN', 'SRE-LEAD', 'SRE', 'VIEWER'] },
+  { to: '/analysis', label: 'AI Root Cause', icon: Brain, roles: ['ADMIN', 'SRE-LEAD', 'SRE'] },
+  { to: '/approvals', label: 'Human Approvals', icon: CheckCircle2, roles: ['ADMIN', 'SRE-LEAD', 'SRE'] },
+  { to: '/policies', label: 'Policy Engine', icon: ShieldCheck, roles: ['ADMIN', 'SRE-LEAD'] },
+  { to: '/remediation', label: 'Remediation', icon: Wrench, roles: ['ADMIN', 'SRE-LEAD', 'SRE'] },
+  { to: '/verification', label: 'Verification & Rollback', icon: Activity, roles: ['ADMIN', 'SRE-LEAD', 'SRE', 'VIEWER'] },
+  { to: '/evaluation', label: 'Fault Simulation', icon: FlaskConical, roles: ['ADMIN', 'SRE-LEAD', 'SRE'] },
+  { to: '/audit', label: 'Audit Trail', icon: FileSearch, roles: ['ADMIN', 'SRE-LEAD', 'SRE', 'VIEWER'] },
+  { to: '/settings', label: 'Settings', icon: Settings, roles: ['ADMIN', 'SRE-LEAD', 'SRE', 'VIEWER'] },
 ];
 
 export const DashboardLayout: React.FC = () => {
@@ -52,8 +53,10 @@ export const DashboardLayout: React.FC = () => {
         </div>
 
         <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-          {navItems.map((item) => {
-            const Icon = item.icon;
+          {navItems
+            .filter((item) => hasRole(user?.role, item.roles))
+            .map((item) => {
+              const Icon = item.icon;
             return (
               <NavLink
                 key={item.to}

@@ -3,8 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Save } from 'lucide-react';
 import { api } from '../services/api';
 import { ServiceInfo } from '../types';
+import { useAuth } from '../contexts/AuthContext';
+import { ROLE_PERMISSIONS } from '../utils/permissions';
 
 export const PoliciesPage: React.FC = () => {
+  const { user } = useAuth();
+  const canManage = ROLE_PERMISSIONS.canManagePolicies(user?.role);
   const qc = useQueryClient();
   const [selectedService, setSelectedService] = useState('checkout-api');
   const [jsonText, setJsonText] = useState('');
@@ -70,6 +74,11 @@ export const PoliciesPage: React.FC = () => {
         </select>
       </div>
 
+      {!canManage && (
+        <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-sm">
+          Read-only mode: Only <b>SRE-LEAD</b> or <b>ADMIN</b> roles can modify policies or autonomy levels.
+        </div>
+      )}
       {msg && <div className="p-3 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-sm">{msg}</div>}
 
       {/* Autonomy Level Selector */}
@@ -87,8 +96,9 @@ export const PoliciesPage: React.FC = () => {
             return (
               <button
                 key={lvl.id}
+                disabled={!canManage}
                 onClick={() => autonomyMutation.mutate(lvl.id)}
-                className={`px-3 py-2 rounded-lg text-xs font-semibold border transition-colors ${
+                className={`px-3 py-2 rounded-lg text-xs font-semibold border transition-colors disabled:opacity-50 ${
                   active
                     ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300'
                     : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
@@ -105,12 +115,14 @@ export const PoliciesPage: React.FC = () => {
         <div className="lg:col-span-2 bg-[#0b1220] border border-slate-800/80 rounded-xl p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-white">JSON Policy Editor (Active: {policyData?.active_version})</h2>
-            <button
-              onClick={() => saveMutation.mutate()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-semibold"
-            >
-              <Save className="w-3.5 h-3.5" /> Save & Version
-            </button>
+            {canManage && (
+              <button
+                onClick={() => saveMutation.mutate()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-semibold"
+              >
+                <Save className="w-3.5 h-3.5" /> Save & Version
+              </button>
+            )}
           </div>
           <input
             value={changeNote}

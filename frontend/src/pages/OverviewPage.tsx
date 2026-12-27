@@ -16,10 +16,14 @@ import {
 import { Activity, AlertTriangle, CheckCircle2, Clock, RotateCcw, ShieldAlert, Zap } from 'lucide-react';
 import { api } from '../services/api';
 import { Incident, ServiceInfo } from '../types';
+import { useAuth } from '../contexts/AuthContext';
+import { ROLE_PERMISSIONS } from '../utils/permissions';
 
 const COLORS = ['#06b6d4', '#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
 
 export const OverviewPage: React.FC = () => {
+  const { user } = useAuth();
+  const canSimulate = ROLE_PERMISSIONS.canRunSimulation(user?.role);
   const { data: overview, isLoading: loadingOverview } = useQuery({
     queryKey: ['analytics-overview'],
     queryFn: async () => (await api.get('/analytics/overview')).data,
@@ -60,12 +64,14 @@ export const OverviewPage: React.FC = () => {
           <h1 className="text-2xl font-bold text-white">Operations Overview</h1>
           <p className="text-sm text-slate-400">Real-time autonomous incident response, policy governance & recovery metrics</p>
         </div>
-        <Link
-          to="/evaluation"
-          className="px-4 py-2 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-sm font-medium transition-colors"
-        >
-          Simulate Fault Scenario
-        </Link>
+        {canSimulate && (
+          <Link
+            to="/evaluation"
+            className="px-4 py-2 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-sm font-medium transition-colors"
+          >
+            Simulate Fault Scenario
+          </Link>
+        )}
       </div>
 
       {/* KPI Grid */}

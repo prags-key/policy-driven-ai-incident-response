@@ -4,8 +4,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Plus, Search } from 'lucide-react';
 import { api } from '../services/api';
 import { Incident, ServiceInfo } from '../types';
+import { useAuth } from '../contexts/AuthContext';
+import { ROLE_PERMISSIONS } from '../utils/permissions';
 
 export const IncidentsPage: React.FC = () => {
+  const { user } = useAuth();
+  const canSubmit = ROLE_PERMISSIONS.canSubmitAlert(user?.role);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
@@ -91,13 +95,15 @@ export const IncidentsPage: React.FC = () => {
           <h1 className="text-2xl font-bold text-white">Incident Management</h1>
           <p className="text-sm text-slate-400">Track, filter, and investigate cloud-native incidents</p>
         </div>
-        <button
-          onClick={() => setShowModal(true)}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-sm transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          Submit Alert
-        </button>
+        {canSubmit && (
+          <button
+            onClick={() => setShowModal(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-sm transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            Submit Alert
+          </button>
+        )}
       </div>
 
       {/* Filters */}

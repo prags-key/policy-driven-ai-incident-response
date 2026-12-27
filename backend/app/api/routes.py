@@ -91,6 +91,25 @@ def get_me(current_user: User = Depends(get_current_user)):
     }
 
 
+@router.get("/users", tags=["Admin"])
+def list_users(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("ADMIN")),
+):
+    users = db.query(User).order_by(User.id.asc()).all()
+    return [
+        {
+            "id": u.id,
+            "username": u.username,
+            "email": u.email,
+            "full_name": u.full_name,
+            "role": u.role,
+            "is_active": u.is_active,
+        }
+        for u in users
+    ]
+
+
 # ---------------- ALERTS & INCIDENTS ----------------
 @router.post("/alerts", tags=["Alerts"])
 def ingest_alert(

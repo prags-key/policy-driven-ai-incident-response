@@ -3,8 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, X } from 'lucide-react';
 import { api } from '../services/api';
 import { PendingApproval } from '../types';
+import { useAuth } from '../contexts/AuthContext';
+import { ROLE_PERMISSIONS } from '../utils/permissions';
 
 export const ApprovalsPage: React.FC = () => {
+  const { user } = useAuth();
+  const canApprove = ROLE_PERMISSIONS.canApprove(user?.role);
   const qc = useQueryClient();
   const [comments, setComments] = useState<Record<number, string>>({});
   const [paramJson, setParamJson] = useState<Record<number, string>>({});
@@ -101,20 +105,24 @@ export const ApprovalsPage: React.FC = () => {
                   onChange={(e) => setComments({ ...comments, [ap.id]: e.target.value })}
                   className="flex-1 min-w-[220px] bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
                 />
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => decideMutation.mutate({ id: ap.id, decision: 'REJECT' })}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-sm font-medium"
-                  >
-                    <X className="w-4 h-4" /> Reject
-                  </button>
-                  <button
-                    onClick={() => decideMutation.mutate({ id: ap.id, decision: 'APPROVE' })}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-semibold"
-                  >
-                    <Check className="w-4 h-4" /> Approve & Execute
-                  </button>
-                </div>
+                {canApprove ? (
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => decideMutation.mutate({ id: ap.id, decision: 'REJECT' })}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-sm font-medium"
+                    >
+                      <X className="w-4 h-4" /> Reject
+                    </button>
+                    <button
+                      onClick={() => decideMutation.mutate({ id: ap.id, decision: 'APPROVE' })}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-semibold"
+                    >
+                      <Check className="w-4 h-4" /> Approve & Execute
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-xs text-amber-300">Read-only ({user?.role})</span>
+                )}
               </div>
             </div>
           ))}

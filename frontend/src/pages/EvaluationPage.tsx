@@ -3,8 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Play } from 'lucide-react';
 import { api } from '../services/api';
 import { ServiceInfo } from '../types';
+import { useAuth } from '../contexts/AuthContext';
+import { ROLE_PERMISSIONS } from '../utils/permissions';
 
 export const EvaluationPage: React.FC = () => {
+  const { user } = useAuth();
+  const canRunSim = ROLE_PERMISSIONS.canRunSimulation(user?.role);
   const qc = useQueryClient();
   const [scenarioKey, setScenarioKey] = useState('memory_leak');
   const [serviceName, setServiceName] = useState('checkout-api');
@@ -149,11 +153,11 @@ export const EvaluationPage: React.FC = () => {
           </label>
           <button
             onClick={() => runMutation.mutate()}
-            disabled={runMutation.isPending}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-sm"
+            disabled={!canRunSim || runMutation.isPending}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-sm disabled:opacity-50"
           >
             <Play className="w-4 h-4" />
-            {runMutation.isPending ? 'Running Simulation...' : 'Trigger Fault & Run'}
+            {!canRunSim ? 'Read-Only Role' : runMutation.isPending ? 'Running Simulation...' : 'Trigger Fault & Run'}
           </button>
         </div>
 

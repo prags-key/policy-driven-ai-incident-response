@@ -57,6 +57,24 @@ export const IncidentDetailsPage: React.FC = () => {
                 <span className="text-slate-500">{ev.signal_type}</span>
               </div>
               <p className="text-sm text-slate-200 mb-2">{ev.description}</p>
+              {ev.value?.envelopes && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 mb-2 text-[11px]">
+                  {Object.entries(ev.value.envelopes).map(([k, env]: [string, any]) => (
+                    <div key={k} className="p-2 rounded bg-slate-950 border border-slate-800/80">
+                      <div className="flex justify-between font-mono">
+                        <span className="text-cyan-300">{k}</span>
+                        <span className={env.status === 'LIVE' ? 'text-emerald-400' : env.status === 'SIMULATED' ? 'text-amber-300' : 'text-rose-400'}>
+                          {env.status}
+                        </span>
+                      </div>
+                      <div className="text-white font-mono mt-0.5">
+                        {env.value !== null && env.value !== undefined ? `${env.value} ${env.unit}` : 'UNAVAILABLE'}
+                      </div>
+                      <div className="text-slate-500">scope: {env.scope} &bull; {env.source}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
               <pre className="text-[11px] text-slate-400 bg-slate-950 p-2 rounded overflow-x-auto">
                 {JSON.stringify(ev.value, null, 2)}
               </pre>

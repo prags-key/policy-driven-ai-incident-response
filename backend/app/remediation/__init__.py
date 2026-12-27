@@ -5,7 +5,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.audit import append_audit_record
-from app.integrations.metrics_exporter import REMEDIATION_EXECUTION_COUNT
+from app.integrations.metrics_exporter import REMEDIATION_EXECUTION_COUNT, set_service_health_metric
 from app.models import ExecutionRecord, Incident, RemediationAction, Service, ServiceMetric
 from app.security import verify_and_consume_decision_token
 
@@ -161,6 +161,7 @@ def execute_governed_action(
     # 6. Execute via simulation adapter
     handler = SIMULATION_HANDLERS[action_id]
     output = handler(service, params)
+    set_service_health_metric(service.name, service.health_status)
     post_state = _snapshot_service_state(service)
 
     # Record healthy post-remediation metric sample for simulation

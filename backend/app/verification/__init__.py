@@ -57,10 +57,12 @@ def verify_and_maybe_rollback(
     collector = PrometheusCollector()
     samples: List[Dict[str, Any]] = []
     all_passed = True
+    inconclusive = False
     for i in range(sample_count):
         if simulate_failure and i >= 1:
             sample = {
                 "sample_index": i + 1,
+                "collection_status": "SIMULATED",
                 "cpu_percent": 93.5,
                 "memory_percent": 92.0,
                 "disk_percent": 91.0,
@@ -72,21 +74,24 @@ def verify_and_maybe_rollback(
             all_passed = False
         else:
             measured = collector.sample_service_metrics(db, incident.service_name)
-            vals = [
+            required_vals = [
                 measured["cpu_percent"],
                 measured["memory_percent"],
-                measured["disk_percent"],
                 measured["p95_latency_ms"],
                 measured["error_rate"],
                 measured["availability"],
             ]
-            if any(v is None for v in vals):
+            if any(v is None for v in required_vals):
                 within = False
+                inconclusive = True
+                all_passed = False
             else:
+                disk_val = measured["disk_percent"] if measured["disk_percent"] is not None else measured["host_disk_percent"]
+                disk_ok = True if disk_val is None else (disk_val <= float(expected_targets.get("disk_percent_max", 85.0)))
                 within = (
                     measured["cpu_percent"] <= float(expected_targets.get("cpu_percent_max", 80.0))
                     and measured["memory_percent"] <= float(expected_targets.get("memory_percent_max", 80.0))
-                    and measured["disk_percent"] <= float(expected_targets.get("disk_percent_max", 85.0))
+                    and disk_ok
                     and measured["p95_latency_ms"] <= float(expected_targets.get("p95_latency_ms_max", 350.0))
                     and measured["error_rate"] <= float(expected_targets.get("error_rate_max", 0.03))
                     and measured["availability"] >= float(expected_targets.get("availability_min", 0.99))
@@ -99,6 +104,7 @@ def verify_and_maybe_rollback(
                 "cpu_percent": measured["cpu_percent"],
                 "memory_percent": measured["memory_percent"],
                 "disk_percent": measured["disk_percent"],
+                "host_disk_percent": measured["host_disk_percent"],
                 "p95_latency_ms": measured["p95_latency_ms"],
                 "error_rate": measured["error_rate"],
                 "availability": measured["availability"],
@@ -107,6 +113,13 @@ def verify_and_maybe_rollback(
         samples.append(sample)
 
     now = datetime.now(timezone.utc)
+    if all_passed:
+        summary = f"All {sample_count} samples within recovery tolerance over {window}s window."
+    elif inconclusive:
+        summary = "Verification INCONCLUSIVE: required monitoring metrics are UNAVAILABLE; escalated for human review."
+    else:
+        summary = f"Recovery verification FAILED: metrics exceeded tolerance during {window}s window."
+
     ver_rec = VerificationRecord(
         incident_id=incident.id,
         execution_id=execution.id,
@@ -117,11 +130,7 @@ def verify_and_maybe_rollback(
         expected_metrics=expected_targets,
         samples=samples,
         passed=all_passed,
-        summary=(
-            f"All {sample_count} samples within recovery tolerance over {window}s window."
-            if all_passed
-            else f"Recovery verification FAILED: metrics exceeded tolerance during {window}s window."
-        ),
+        summary=summary,
         started_at=now,
         completed_at=now,
     )
@@ -138,13 +147,14 @@ def verify_and_maybe_rollback(
             "execution_id": execution.id,
             "sample_count": sample_count,
             "passed": all_passed,
+            "inconclusive": inconclusive,
             "summary": ver_rec.summary,
         },
-        verification={"passed": all_passed, "samples": samples},
+        verification={"passed": all_passed, "inconclusive": inconclusive, "samples": samples},
     )
 
     rollback_rec = None
-    VERIFICATION_OUTCOME_COUNT.labels(outcome="PASSED" if all_passed else "FAILED").inc()
+    VERIFICATION_OUTCOME_COUNT.labels(outcome="PASSED" if all_passed else ("INCONCLUSIVE" if inconclusive else "FAILED")).inc()
     if all_passed:
         incident.status = "RESOLVED"
         incident.resolved_at = now
@@ -164,8 +174,20 @@ def verify_and_maybe_rollback(
             )
         )
         db.commit()
+    elif inconclusive:
+        # Monitoring infrastructure failure / missing metrics: escalate for human review without false rollback
+        incident.status = "ESCALATED"
+        db.commit()
+        append_audit_record(
+            db,
+            stage="ESCALATION",
+            actor=actor,
+            incident_id=incident.id,
+            payload={"reason": "Verification INCONCLUSIVE due to UNAVAILABLE monitoring metrics; human review required."},
+            decision="ESCALATED",
+        )
     else:
-        # Automatic rollback to prior state
+        # Genuine service degradation / failed verification: automatic rollback to prior state
         service = db.query(Service).filter(Service.name == incident.service_name).first()
         prior = execution.prior_state or {}
         if service:

@@ -440,3 +440,136 @@ def test_prometheus_metrics_and_observability_states(client: TestClient):
     exp = client.get("/evaluation/export?format=json", headers=headers)
     assert exp.status_code == 200
     assert "metrics" in exp.json()
+
+
+def test_prometheus_response_parsing_all_types():
+    import time
+    from app.integrations.observability import parse_prometheus_response
+
+    now = time.time()
+    # Vector
+    vec = {"status": "success", "data": {"resultType": "vector", "result": [{"metric": {}, "value": [now, "42.5"]}]}}
+    assert parse_prometheus_response(vec)["value"] == 42.5
+
+    # Scalar
+    sca = {"status": "success", "data": {"resultType": "scalar", "result": [now, "12.25"]}}
+    assert parse_prometheus_response(sca)["value"] == 12.25
+
+    # Matrix
+    mat = {"status": "success", "data": {"resultType": "matrix", "result": [{"metric": {}, "values": [[now - 10, "5.0"], [now, "9.5"]]}]}}
+    assert parse_prometheus_response(mat)["value"] == 9.5
+
+    # NaN, +Inf, -Inf, empty, stale
+    for bad in ("NaN", "+Inf", "-Inf"):
+        p = {"status": "success", "data": {"resultType": "scalar", "result": [now, bad]}}
+        r = parse_prometheus_response(p)
+        assert r["ok"] is False and r["value"] is None
+
+    assert parse_prometheus_response({"status": "success", "data": {"resultType": "vector", "result": []}})["reason"] == "missing_series"
+    assert parse_prometheus_response({"status": "success", "data": {"resultType": "scalar", "result": [now - 600, "1.0"]}})["reason"] == "stale_sample"
+
+
+def test_cpu_memory_percent_disk_and_availability_scopes(monkeypatch):
+    import time
+    from app.integrations.observability import PrometheusCollector
+
+    now = time.time()
+    prom = PrometheusCollector(base_url="http://mock-prom:9090", mode="live")
+
+    def fake_query(promql: str):
+        if "container_cpu_usage_seconds_total" in promql:
+            return {"ok": True, "value": 14.25, "timestamp": "2026-12-27T12:00:00Z"}
+        if "container_memory_working_set_bytes" in promql:
+            return {"ok": True, "value": 134217728.0, "timestamp": "2026-12-27T12:00:00Z"}  # 128 MiB
+        if "container_spec_memory_limit_bytes" in promql:
+            return {"ok": True, "value": 536870912.0, "timestamp": "2026-12-27T12:00:00Z"}  # 512 MiB
+        if "node_filesystem_avail_bytes" in promql:
+            return {"ok": True, "value": 41.2, "timestamp": "2026-12-27T12:00:00Z"}
+        if "aegis_service_health_status" in promql:
+            return {"ok": True, "value": 1.0, "timestamp": "2026-12-27T12:00:00Z"}
+        if "aegis_backend_health" in promql:
+            return {"ok": True, "value": 1.0, "timestamp": "2026-12-27T12:00:00Z"}
+        if 'up{job="aegis-backend"}' in promql:
+            return {"ok": True, "value": 1.0, "timestamp": "2026-12-27T12:00:00Z"}
+        return {"ok": True, "value": 120.0 if "histogram_quantile" in promql else 0.002, "timestamp": "2026-12-27T12:00:00Z"}
+
+    monkeypatch.setattr(prom, "query_instant", fake_query)
+    db = SessionLocal()
+    try:
+        res = prom.collect_structured_metrics(db, "checkout-api")
+        m = res["metrics"]
+        assert m["cpu_percent"]["value"] == 14.25 and m["cpu_percent"]["scope"] == "container" and m["cpu_percent"]["unit"] == "%"
+        assert m["memory_percent"]["value"] == 25.0 and m["memory_percent"]["scope"] == "container" and m["memory_percent"]["unit"] == "%"
+        assert m["host_disk_percent"]["scope"] == "host"
+        assert m["disk_percent"]["status"] == "UNAVAILABLE"
+        assert m["prometheus_target_up"]["scope"] == "backend"
+        assert m["backend_http_health"]["scope"] == "backend"
+        assert m["availability"]["scope"] == "application_service"
+
+        # Zero / unlimited memory limit must never divide by zero
+        monkeypatch.setattr(
+            prom,
+            "query_instant",
+            lambda q: {"ok": True, "value": 0.0, "timestamp": "2026-12-27T12:00:00Z"} if "limit" in q else fake_query(q),
+        )
+        res_unlim = prom.collect_structured_metrics(db, "checkout-api")
+        assert res_unlim["metrics"]["memory_percent"]["status"] == "UNAVAILABLE"
+        assert res_unlim["metrics"]["memory_percent"]["value"] is None
+    finally:
+        db.close()
+
+
+def test_verification_inconclusive_on_unavailable_metrics(monkeypatch):
+    from app.integrations.observability import PrometheusCollector
+    from app.models import ExecutionRecord
+    from app.verification import verify_and_maybe_rollback
+
+    monkeypatch.setattr(
+        PrometheusCollector,
+        "sample_service_metrics",
+        lambda self, db, svc: {
+            "collection_status": "UNAVAILABLE",
+            "cpu_percent": None,
+            "memory_percent": None,
+            "disk_percent": None,
+            "host_disk_percent": None,
+            "p95_latency_ms": None,
+            "error_rate": None,
+            "availability": None,
+            "envelopes": {},
+        },
+    )
+    db = SessionLocal()
+    try:
+        inc = Incident(
+            id="INC-INCONC-1",
+            alert_name="TestInconc",
+            service_name="checkout-api",
+            component="worker",
+            severity="HIGH",
+            status="REMEDIATING",
+            description="test",
+        )
+        db.add(inc)
+        db.flush()
+        ex = ExecutionRecord(
+            incident_id="INC-INCONC-1",
+            action_id="restart_process",
+            params={"instance": "checkout-api-1"},
+            actor="AUTO",
+            policy_decision="AUTO",
+            token_jti="jti-inconc-1",
+            prior_state={},
+            post_state={},
+            status="SUCCESS",
+            output={},
+        )
+        db.add(ex)
+        db.commit()
+        res = verify_and_maybe_rollback(db, incident=inc, execution=ex, fast_mode=True)
+        assert res["verification"].passed is False
+        assert "INCONCLUSIVE" in res["verification"].summary
+        assert res["rollback"] is None
+        assert res["incident_status"] == "ESCALATED"
+    finally:
+        db.close()

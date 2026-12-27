@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.agents.runbook_rag import chunk_text, compute_text_embedding
 from app.audit import append_audit_record
+from app.integrations.metrics_exporter import set_service_health_metric
 from app.models import (
     Incident,
     IncidentHistory,
@@ -404,6 +405,7 @@ def seed_database(db: Session) -> None:
             svc = Service(**svc_data)
             db.add(svc)
             db.flush()
+        set_service_health_metric(svc.name, svc.health_status)
 
         if not db.query(Policy).filter(Policy.service_name == svc_data["name"]).first():
             pol_dict = _default_policy_for_service(svc_data)

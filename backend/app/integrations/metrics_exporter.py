@@ -61,6 +61,22 @@ ACTIVE_OPEN_INCIDENTS = Gauge(
     "aegis_active_open_incidents",
     "Current count of open incidents",
 )
+BACKEND_HEALTH_GAUGE = Gauge(
+    "aegis_backend_health",
+    "Backend API process health (1=healthy)",
+)
+BACKEND_HEALTH_GAUGE.set(1.0)
+
+SERVICE_HEALTH_GAUGE = Gauge(
+    "aegis_service_health_status",
+    "Monitored service health (1=HEALTHY, 0.5=DEGRADED, 0=DOWN)",
+    ["service"],
+)
+
+
+def set_service_health_metric(service_name: str, health_status: str) -> None:
+    val = 1.0 if health_status == "HEALTHY" else (0.5 if health_status == "DEGRADED" else 0.0)
+    SERVICE_HEALTH_GAUGE.labels(service=service_name).set(val)
 
 
 def render_prometheus_metrics():

@@ -255,6 +255,22 @@ export const EvaluationPage: React.FC = () => {
                           : `${(mData.unsafe_action_rate * 100).toFixed(1)}%`}
                       </b>
                     </div>
+                    <div>
+                      Top-1 RCA Accuracy:{' '}
+                      <b className="text-cyan-300">
+                        {mData.top_1_rca_accuracy?.accuracy_percent !== null && mData.top_1_rca_accuracy?.accuracy_percent !== undefined
+                          ? `${mData.top_1_rca_accuracy.accuracy_percent}% (${mData.top_1_rca_accuracy.numerator}/${mData.top_1_rca_accuracy.denominator})`
+                          : 'N/A'}
+                      </b>
+                    </div>
+                    <div>
+                      Decision Accuracy:{' '}
+                      <b className={mData.decision_accuracy?.accuracy_percent === null ? 'text-slate-400' : 'text-emerald-300'}>
+                        {mData.decision_accuracy?.accuracy_percent !== null && mData.decision_accuracy?.accuracy_percent !== undefined
+                          ? `${mData.decision_accuracy.accuracy_percent}% (${mData.decision_accuracy.numerator}/${mData.decision_accuracy.denominator})`
+                          : 'N/A'}
+                      </b>
+                    </div>
                     {mData.risk_score_stats?.mean !== null && mData.risk_score_stats?.mean !== undefined && (
                       <div className="text-slate-400">
                         Risk μ={mData.risk_score_stats.mean} (σ={mData.risk_score_stats.std_dev})

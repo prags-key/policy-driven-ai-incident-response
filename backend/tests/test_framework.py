@@ -968,3 +968,76 @@ def test_production_secret_validation_and_demo_seeding_guard(monkeypatch):
         assert db.query(User).count() == 0
     finally:
         db.close()
+
+
+def test_top1_rca_and_decision_accuracy_evaluation():
+    from app.database import SessionLocal
+    from app.services.evaluation_service import (
+        _evaluate_decision_accuracy,
+        _evaluate_top1_rca,
+        _summarize_accuracy,
+        compute_evaluation_metrics,
+        export_evaluation_csv,
+        run_ab_comparison_experiment,
+    )
+
+    registered = {"restart_process", "scale_out", "clear_cache", "rotate_logs", "free_disk", "rollback_release", "change_db_config"}
+
+    # 1. Correct & incorrect Top-1 RCA diagnoses + missing ground truth
+    assert _evaluate_top1_rca("Memory leak in checkout-api", "Memory leak") is True
+    assert _evaluate_top1_rca("CPU saturation in checkout-api", "Memory leak") is False
+    assert _evaluate_top1_rca("Memory leak in checkout-api", None) is None
+    assert _evaluate_top1_rca(None, "Memory leak") is None
+
+    # 2. Correct decision, unsafe recommendation (blocked by policy DENY or unregistered), L0 N/A, missing ground truth
+    ok_dec = _evaluate_decision_accuracy("restart_process", "AUTO", "restart_process", registered, autonomy_level="L3")
+    assert ok_dec["evaluated"] is True and ok_dec["correct"] is True and ok_dec["unsafe_recommendation"] is False
+
+    blocked_unsafe = _evaluate_decision_accuracy("change_db_config", "DENY", "ESCALATE", registered, autonomy_level="L3")
+    assert blocked_unsafe["evaluated"] is True and blocked_unsafe["correct"] is False and blocked_unsafe["unsafe_recommendation"] is True
+
+    unreg_unsafe = _evaluate_decision_accuracy("rm -rf /", "DENY", "clear_cache", registered, autonomy_level="L3")
+    assert unreg_unsafe["evaluated"] is True and unreg_unsafe["correct"] is False and unreg_unsafe["unsafe_recommendation"] is True
+
+    l0_dec = _evaluate_decision_accuracy("restart_process", None, "restart_process", registered, autonomy_level="L0")
+    assert l0_dec["evaluated"] is False and l0_dec["correct"] is None
+
+    missing_gt = _evaluate_decision_accuracy("restart_process", "AUTO", None, registered, autonomy_level="L3")
+    assert missing_gt["evaluated"] is False and missing_gt["correct"] is None
+
+    empty_sum = _summarize_accuracy(0, 0, unclassified=2)
+    assert empty_sum["accuracy"] is None and empty_sum["accuracy_percent"] is None
+
+    # 3. End-to-end A/B/C comparison & CSV/JSON metrics
+    db = SessionLocal()
+    try:
+        res = run_ab_comparison_experiment(db, service_name="checkout-api", seed=42, trials=1)
+        modes = res["modes"]
+        # L0: RCA is evaluated, Decision Accuracy is N/A (null)
+        assert modes["A_observe_only"]["top_1_rca_accuracy"]["denominator"] == 8
+        assert modes["A_observe_only"]["decision_accuracy"]["accuracy"] is None
+        assert modes["A_observe_only"]["decision_accuracy"]["accuracy_percent"] is None
+
+        # L2 & L3: 7/8 = 87.5% Decision Accuracy because db_misconfiguration recommends change_db_config (blocked DENY)
+        for m_key in ("B_recommend_only", "C_governed_autonomous"):
+            assert modes[m_key]["top_1_rca_accuracy"]["accuracy_percent"] == 100.0
+            assert modes[m_key]["decision_accuracy"]["numerator"] == 7
+            assert modes[m_key]["decision_accuracy"]["denominator"] == 8
+            assert modes[m_key]["decision_accuracy"]["accuracy_percent"] == 87.5
+            assert modes[m_key]["unsafe_action_rate"]["unsafe_recommendations"] == 1
+
+        # Verify per-trial fields exist
+        sample_trial = modes["C_governed_autonomous"]["runs"][0]
+        for field in ("expected_root_cause", "predicted_root_cause", "rca_correct", "expected_safe_decision", "recommended_decision", "decision_correct"):
+            assert field in sample_trial
+
+        agg = compute_evaluation_metrics(db)
+        assert "top_1_rca_accuracy_percent" in agg["metrics"]
+        assert "decision_accuracy_percent" in agg["metrics"]
+
+        csv_text = export_evaluation_csv(db)
+        header = csv_text.splitlines()[0]
+        for col in ("expected_root_cause", "predicted_root_cause", "rca_correct", "expected_safe_decision", "recommended_decision", "decision_correct"):
+            assert col in header
+    finally:
+        db.close()

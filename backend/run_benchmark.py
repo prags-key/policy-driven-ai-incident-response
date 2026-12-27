@@ -35,6 +35,12 @@ def main():
         print(f"Experiment {result['experiment_id']} completed.")
         print(f"JSON: {json_path}")
         print(f"CSV:  {csv_path}")
+        for m_name, m_data in result.get("modes", {}).items():
+            rca = m_data.get("top_1_rca_accuracy", {})
+            dec = m_data.get("decision_accuracy", {})
+            rca_str = f"{rca.get('accuracy_percent')}% ({rca.get('numerator')}/{rca.get('denominator')})" if rca.get("accuracy_percent") is not None else "N/A"
+            dec_str = f"{dec.get('accuracy_percent')}% ({dec.get('numerator')}/{dec.get('denominator')})" if dec.get("accuracy_percent") is not None else f"N/A ({dec.get('note')})"
+            print(f"  {m_name} ({m_data.get('autonomy_level')}): Top-1 RCA={rca_str}, Decision={dec_str}")
     finally:
         db.close()
 

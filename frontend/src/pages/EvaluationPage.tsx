@@ -230,11 +230,30 @@ export const EvaluationPage: React.FC = () => {
                 {Object.entries(compareResult.modes || {}).map(([mName, mData]: [string, any]) => (
                   <div key={mName} className="p-3 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1">
                     <div className="font-mono font-bold text-cyan-300">{mName} ({mData.autonomy_level})</div>
-                    <div>Resolved: <b className="text-emerald-400">{mData.resolved_count}</b> / {mData.scenarios_run}</div>
+                    <div>Resolved: <b className="text-emerald-400">{mData.resolved_count}</b> / {mData.trials_total ?? mData.scenarios_run}</div>
                     <div>Pending Approval: <b className="text-amber-300">{mData.pending_approval_count}</b></div>
                     <div>Escalated: <b className="text-slate-300">{mData.escalated_count}</b></div>
-                    <div>Human Escalation Rate: <b className="text-white">{(mData.human_escalation_rate * 100).toFixed(1)}%</b></div>
-                    <div>Unsafe Action Rate: <b className="text-emerald-400">{(mData.unsafe_action_rate * 100).toFixed(1)}%</b></div>
+                    <div>
+                      Human Escalation Rate:{' '}
+                      <b className="text-white">
+                        {typeof mData.human_escalation_rate === 'object'
+                          ? `${(mData.human_escalation_rate.rate * 100).toFixed(1)}% (${mData.human_escalation_rate.numerator}/${mData.human_escalation_rate.denominator})`
+                          : `${(mData.human_escalation_rate * 100).toFixed(1)}%`}
+                      </b>
+                    </div>
+                    <div>
+                      Unsafe Action Rate:{' '}
+                      <b className="text-emerald-400">
+                        {typeof mData.unsafe_action_rate === 'object'
+                          ? `${(mData.unsafe_action_rate.rate * 100).toFixed(1)}%`
+                          : `${(mData.unsafe_action_rate * 100).toFixed(1)}%`}
+                      </b>
+                    </div>
+                    {mData.risk_score_stats?.mean !== null && mData.risk_score_stats?.mean !== undefined && (
+                      <div className="text-slate-400">
+                        Risk μ={mData.risk_score_stats.mean} (σ={mData.risk_score_stats.std_dev})
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

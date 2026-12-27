@@ -585,11 +585,17 @@ def test_service_health_layers_and_ab_comparison(client: TestClient):
     layers = sh.json()["health_layers"]
     assert set(layers.keys()) == {"process_running", "http_responding", "app_health_passing", "dependency_health_passing"}
 
-    # Repeatable A/B/C comparison across all 8 scenarios
-    cmp_resp = client.post("/evaluation/compare?service_name=checkout-api&seed=42", headers=headers)
+    # Repeatable multi-trial A/B/C comparison across all 8 scenarios
+    cmp_resp = client.post("/evaluation/compare?service_name=checkout-api&seed=42&trials=2", headers=headers)
     assert cmp_resp.status_code == 200
-    modes = cmp_resp.json()["modes"]
+    body = cmp_resp.json()
+    assert body["trials_per_scenario"] == 2
+    modes = body["modes"]
     assert "A_observe_only" in modes and "B_recommend_only" in modes and "C_governed_autonomous" in modes
     assert modes["A_observe_only"]["resolved_count"] == 0
     assert modes["B_recommend_only"]["resolved_count"] == 0
-    assert modes["C_governed_autonomous"]["resolved_count"] >= 4
+    assert modes["C_governed_autonomous"]["resolved_count"] >= 8
+    assert modes["C_governed_autonomous"]["risk_score_stats"]["count"] >= 1
+    assert modes["C_governed_autonomous"]["human_escalation_rate"]["denominator"] == 16
+    exps = client.get("/evaluation/experiments", headers=headers)
+    assert exps.status_code == 200 and len(exps.json()) >= 1

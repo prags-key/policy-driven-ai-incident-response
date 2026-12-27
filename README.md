@@ -215,5 +215,46 @@ LLM_TEMPERATURE=0.0
 ```powershell
 cd backend
 .\.venv\Scripts\pytest.exe -v
+
+cd ..\frontend
+npm test
+npm run build
 ```
-All 12 unit & integration tests verify log redaction, topology & runbook RAG, policy `AUTO`/`HUMAN`/`DENY` decisions, blast-radius/RBAC/freeze constraints, groundedness validation, decision-token replay prevention, failed-verification rollback, and SHA-256 audit hash-chain integrity.
+
+---
+
+## Docker Compose Deployment (Backend + Frontend + Prometheus + Node Exporter + cAdvisor)
+
+```powershell
+docker compose up -d --build
+```
+- **Dashboard UI:** `http://localhost:5173`
+- **Backend API & Docs:** `http://127.0.0.1:8000/docs`
+- **Prometheus UI:** `http://localhost:9090`
+- **cAdvisor UI:** `http://localhost:8080`
+- **Node Exporter:** `http://localhost:9100/metrics`
+
+---
+
+## Research Manuscript Implementation Mapping
+
+| Manuscript Concept | Code Module | Test Coverage |
+| :--- | :--- | :--- |
+| Evidence Collection ($\Delta$, $k$-hop, Redaction) | `backend/app/agents/evidence_collector.py` | `test_log_redaction_and_normalization`, `test_topology_and_runbook_retrieval` |
+| Prometheus & ELK Collectors (`LIVE`/`SIMULATED`/`UNAVAILABLE`) | `backend/app/integrations/observability.py`, `metrics_exporter.py` | `test_prometheus_metrics_and_observability_states`, `test_prometheus_response_parsing_all_types`, `test_cpu_memory_percent_disk_and_availability_scopes` |
+| Runbook RAG (Chunking & Cosine Similarity) | `backend/app/agents/runbook_rag.py` | `test_topology_and_runbook_retrieval` |
+| Grounded LLM Diagnosis (`T=0`, Pydantic, OpenAI/Gemini/Mock) | `backend/app/agents/llm_analyzer.py` | `test_groundedness_and_non_catalogue_rejection` |
+| Risk Formula $\rho(a)$ & Hard Constraints $\Phi_{\text{deny}}(a)$ | `backend/app/policy/__init__.py` | `test_policy_1..7`, `test_exact_uncapped_risk_formula` |
+| Human Approval & Single-Use Signed Decision Tokens | `backend/app/services/approval_service.py`, `security/__init__.py` | `test_decision_token_replay_prevention`, `test_rbac_end_to_end_enforcement` |
+| Governed Remediation & Prior-State Snapshots | `backend/app/remediation/__init__.py` | `test_e2e_alert_pipeline_and_failed_verification_rollback` |
+| Verification (`PASS`/`FAILED`/`INCONCLUSIVE`) & Auto Rollback | `backend/app/verification/__init__.py` | `test_verification_inconclusive_on_unavailable_metrics`, `test_e2e_alert_pipeline_and_failed_verification_rollback` |
+| Append-Only SHA-256 Audit Chain & SQLite Triggers | `backend/app/audit/__init__.py`, `database.py` | `test_audit_db_append_only_triggers` |
+| Five Autonomy Levels (`L0`–`L4`) & Eight Fault Scenarios | `backend/app/services/orchestrator.py`, `evaluation_service.py` | `test_all_five_autonomy_levels`, `test_all_eight_fault_scenarios` |
+| Multi-Trial Statistical A/B/C Evaluation & CSV/JSON Export | `backend/app/services/evaluation_service.py`, `models/__init__.py` | `test_service_health_layers_and_ab_comparison` |
+
+---
+
+## Known Limitations
+- **Simulated Remediation:** Remediation actions execute against simulated service state in SQLite rather than mutating live Kubernetes/Docker containers.
+- **Docker Desktop WSL2 cAdvisor:** On Windows/WSL2, cAdvisor exposes cgroup `/` (`scope: "host"`) rather than per-container `name` labels; container `disk_percent` remains `UNAVAILABLE`.
+- **Elasticsearch:** Not deployed in `docker-compose.yml` by default (`status: "UNAVAILABLE"` unless `ELASTICSEARCH_URL` is configured).

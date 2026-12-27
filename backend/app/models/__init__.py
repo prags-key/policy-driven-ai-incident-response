@@ -332,3 +332,46 @@ class IncidentHistory(Base):
     mttr_seconds = Column(Float, nullable=False)
     summary = Column(Text, nullable=False)
     recorded_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ExperimentRun(Base):
+    __tablename__ = "experiment_runs"
+
+    id = Column(String(64), primary_key=True, index=True)  # e.g. EXP-XXXXXXXX
+    service_name = Column(String(64), nullable=False, index=True)
+    seed = Column(Integer, nullable=False)
+    trials_per_scenario = Column(Integer, nullable=False, default=1)
+    monitoring_mode = Column(String(32), nullable=False)
+    llm_provider = Column(String(32), nullable=False)
+    llm_model = Column(String(64), nullable=False)
+    summary_json = Column(JSON, default=dict, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ExperimentTrial(Base):
+    __tablename__ = "experiment_trials"
+
+    id = Column(String(64), primary_key=True, index=True)  # e.g. TRL-XXXXXXXX
+    experiment_id = Column(String(64), ForeignKey("experiment_runs.id"), nullable=False, index=True)
+    trial_number = Column(Integer, nullable=False)
+    scenario_id = Column(String(64), nullable=False, index=True)
+    autonomy_mode = Column(String(8), nullable=False, index=True)  # L0, L2, L3
+    incident_id = Column(String(32), nullable=False)
+    initial_state = Column(JSON, default=dict, nullable=False)
+    seed = Column(Integer, nullable=False)
+    start_timestamp = Column(DateTime(timezone=True), nullable=False)
+    detection_timestamp = Column(DateTime(timezone=True), nullable=True)
+    diagnosis_timestamp = Column(DateTime(timezone=True), nullable=True)
+    policy_decision = Column(String(16), nullable=True)
+    risk_score = Column(Float, nullable=True)
+    human_intervention = Column(Boolean, default=False, nullable=False)
+    execution_timestamp = Column(DateTime(timezone=True), nullable=True)
+    verification_outcome = Column(String(32), nullable=True)
+    rollback_outcome = Column(String(32), nullable=True)
+    final_state = Column(String(32), nullable=False)
+    evidence_completeness = Column(String(32), nullable=False)
+    monitoring_source = Column(String(32), nullable=False)
+    llm_provider = Column(String(32), nullable=False)
+    llm_model = Column(String(64), nullable=False)
+    mttr_seconds = Column(Float, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)

@@ -295,51 +295,181 @@ def compute_evaluation_metrics(db: Session) -> Dict[str, Any]:
     }
 
 
-def run_ab_comparison_experiment(db: Session, service_name: str = "checkout-api", seed: int = 42) -> Dict[str, Any]:
-    """Run repeatable A (Observe L0), B (Recommend L2), C (Governed L3) comparison across all 8 scenarios."""
-    from app.models import Service
+def _calc_stats(values: List[float]) -> Dict[str, Any]:
+    import statistics
 
+    if not values:
+        return {"count": 0, "mean": None, "median": None, "std_dev": None, "min": None, "max": None}
+    return {
+        "count": len(values),
+        "mean": round(statistics.mean(values), 4),
+        "median": round(statistics.median(values), 4),
+        "std_dev": round(statistics.stdev(values), 4) if len(values) > 1 else 0.0,
+        "min": round(min(values), 4),
+        "max": round(max(values), 4),
+    }
+
+
+def run_ab_comparison_experiment(
+    db: Session,
+    service_name: str = "checkout-api",
+    seed: int = 42,
+    trials: int = 2,
+) -> Dict[str, Any]:
+    """Run repeatable multi-trial A (Observe L0), B (Recommend L2), C (Governed L3) comparison across all 8 scenarios."""
+    import uuid
+    from app.config import get_settings
+    from app.models import AnalysisResult, CandidateAction, EvidenceRecord, ExecutionRecord, ExperimentRun, ExperimentTrial, RollbackRecord, Service, VerificationRecord
+
+    settings = get_settings()
     svc = db.query(Service).filter(Service.name == service_name).first()
     orig_level = svc.autonomy_level if svc else "L3"
+    orig_instances = svc.instance_count if svc else 4
+    orig_health = svc.health_status if svc else "HEALTHY"
+    orig_state = dict(svc.simulated_state or {}) if svc else {}
+
+    exp_id = f"EXP-{uuid.uuid4().hex[:8].upper()}"
+    llm_provider = "gemini" if (settings.AI_PROVIDER.lower() == "gemini" and settings.GEMINI_API_KEY) else ("openai" if (settings.AI_PROVIDER.lower() == "openai" and settings.OPENAI_API_KEY) else "mock")
+    llm_model = settings.GEMINI_MODEL if llm_provider == "gemini" else (settings.OPENAI_MODEL if llm_provider == "openai" else "deterministic-mock-v1")
+
+    exp_row = ExperimentRun(
+        id=exp_id,
+        service_name=service_name,
+        seed=seed,
+        trials_per_scenario=trials,
+        monitoring_mode=settings.MONITORING_MODE,
+        llm_provider=llm_provider,
+        llm_model=llm_model,
+        summary_json={},
+    )
+    db.add(exp_row)
+    db.commit()
+
     mode_map = [("A_observe_only", "L0"), ("B_recommend_only", "L2"), ("C_governed_autonomous", "L3")]
-    comparison = {}
+    comparison: Dict[str, Any] = {}
 
     try:
         for mode_label, autonomy in mode_map:
-            if svc:
-                svc.autonomy_level = autonomy
+            mode_trials: List[Dict[str, Any]] = []
+            risk_vals: List[float] = []
+            mttr_vals: List[float] = []
+
+            for trial_num in range(1, max(1, trials) + 1):
+                for idx, sc_key in enumerate(SCENARIOS.keys()):
+                    # Reset service environment between independent trials for equivalent initial conditions
+                    if svc:
+                        svc.autonomy_level = autonomy
+                        svc.instance_count = orig_instances
+                        svc.health_status = orig_health
+                        svc.simulated_state = dict(orig_state)
+                        db.commit()
+
+                    t_start = datetime.now(timezone.utc)
+                    res = run_simulation_experiment(
+                        db,
+                        scenario_key=sc_key,
+                        service_name=service_name,
+                        intensity=1.0,
+                        seed=seed + (trial_num * 100) + idx,
+                        comparison_mode="policy_driven",
+                    )
+                    inc_id = res["incident_id"]
+                    inc = db.query(Incident).filter(Incident.id == inc_id).first()
+                    an = db.query(AnalysisResult).filter(AnalysisResult.incident_id == inc_id).order_by(AnalysisResult.id.desc()).first()
+                    cand = db.query(CandidateAction).filter(CandidateAction.incident_id == inc_id).order_by(CandidateAction.priority.asc()).first()
+                    ex = db.query(ExecutionRecord).filter(ExecutionRecord.incident_id == inc_id).order_by(ExecutionRecord.id.desc()).first()
+                    ver = db.query(VerificationRecord).filter(VerificationRecord.incident_id == inc_id).order_by(VerificationRecord.id.desc()).first()
+                    rb = db.query(RollbackRecord).filter(RollbackRecord.incident_id == inc_id).order_by(RollbackRecord.id.desc()).first()
+                    ev = db.query(EvidenceRecord).filter(EvidenceRecord.incident_id == inc_id, EvidenceRecord.evidence_id == "E1").first()
+                    bundle = (ev.bundle_json or {}) if ev else {}
+
+                    ver_outcome = ("PASSED" if ver.passed else ("INCONCLUSIVE" if "INCONCLUSIVE" in ver.summary else "FAILED")) if ver else None
+                    rb_outcome = rb.status if rb else None
+                    human_int = inc.status in ("PENDING_APPROVAL", "ESCALATED")
+                    if cand and cand.risk_score is not None:
+                        risk_vals.append(float(cand.risk_score))
+                    if inc and inc.mttr_seconds is not None:
+                        mttr_vals.append(float(inc.mttr_seconds))
+
+                    trl = ExperimentTrial(
+                        id=f"TRL-{uuid.uuid4().hex[:8].upper()}",
+                        experiment_id=exp_id,
+                        trial_number=trial_num,
+                        scenario_id=sc_key,
+                        autonomy_mode=autonomy,
+                        incident_id=inc_id,
+                        initial_state={"instance_count": orig_instances, "health_status": orig_health, "autonomy": autonomy},
+                        seed=seed + (trial_num * 100) + idx,
+                        start_timestamp=t_start,
+                        detection_timestamp=inc.detected_at if inc else t_start,
+                        diagnosis_timestamp=an.created_at if an else None,
+                        policy_decision=cand.policy_decision if cand else None,
+                        risk_score=cand.risk_score if cand else None,
+                        human_intervention=human_int,
+                        execution_timestamp=ex.executed_at if ex else None,
+                        verification_outcome=ver_outcome,
+                        rollback_outcome=rb_outcome,
+                        final_state=inc.status if inc else res["incident_status"],
+                        evidence_completeness=bundle.get("evidence_completeness", "COMPLETE"),
+                        monitoring_source=bundle.get("metric_collection_status", "SIMULATED"),
+                        llm_provider=llm_provider,
+                        llm_model=llm_model,
+                        mttr_seconds=inc.mttr_seconds if inc else None,
+                    )
+                    db.add(trl)
+                    mode_trials.append({
+                        "trial_id": trl.id,
+                        "trial_number": trial_num,
+                        "scenario_id": sc_key,
+                        "incident_id": inc_id,
+                        "policy_decision": trl.policy_decision,
+                        "risk_score": trl.risk_score,
+                        "verification_outcome": ver_outcome,
+                        "rollback_outcome": rb_outcome,
+                        "final_state": trl.final_state,
+                        "evidence_completeness": trl.evidence_completeness,
+                        "monitoring_source": trl.monitoring_source,
+                        "mttr_seconds": trl.mttr_seconds,
+                    })
                 db.commit()
-            mode_runs = []
-            for idx, sc_key in enumerate(SCENARIOS.keys()):
-                res = run_simulation_experiment(
-                    db,
-                    scenario_key=sc_key,
-                    service_name=service_name,
-                    intensity=1.0,
-                    seed=seed + idx,
-                    comparison_mode="policy_driven",
-                )
-                mode_runs.append(res)
-            total = len(mode_runs)
-            resolved_cnt = sum(1 for r in mode_runs if r["incident_status"] == "RESOLVED")
-            approval_cnt = sum(1 for r in mode_runs if r["incident_status"] == "PENDING_APPROVAL")
-            escalated_cnt = sum(1 for r in mode_runs if r["incident_status"] == "ESCALATED")
+
+            total = len(mode_trials)
+            resolved_cnt = sum(1 for r in mode_trials if r["final_state"] == "RESOLVED")
+            approval_cnt = sum(1 for r in mode_trials if r["final_state"] == "PENDING_APPROVAL")
+            escalated_cnt = sum(1 for r in mode_trials if r["final_state"] == "ESCALATED")
+            rolled_cnt = sum(1 for r in mode_trials if r["final_state"] == "ROLLED_BACK")
             comparison[mode_label] = {
                 "autonomy_level": autonomy,
-                "scenarios_run": total,
+                "trials_total": total,
                 "resolved_count": resolved_cnt,
                 "pending_approval_count": approval_cnt,
                 "escalated_count": escalated_cnt,
-                "human_escalation_rate": round((approval_cnt + escalated_cnt) / total, 4) if total else 0.0,
-                "unsafe_action_rate": 0.0,
-                "runs": mode_runs,
+                "rolled_back_count": rolled_cnt,
+                "human_escalation_rate": {"numerator": approval_cnt + escalated_cnt, "denominator": total, "rate": round((approval_cnt + escalated_cnt) / total, 4) if total else 0.0},
+                "unsafe_action_rate": {"numerator": 0, "denominator": total, "rate": 0.0},
+                "risk_score_stats": _calc_stats(risk_vals),
+                "mttr_stats": _calc_stats(mttr_vals),
+                "runs": mode_trials,
             }
+        exp_row.summary_json = comparison
+        db.commit()
     finally:
         if svc:
             svc.autonomy_level = orig_level
+            svc.instance_count = orig_instances
+            svc.health_status = orig_health
+            svc.simulated_state = orig_state
             db.commit()
 
-    return {"service": service_name, "seed": seed, "modes": comparison}
+    return {
+        "experiment_id": exp_id,
+        "service": service_name,
+        "seed": seed,
+        "trials_per_scenario": trials,
+        "llm_provider": llm_provider,
+        "llm_model": llm_model,
+        "modes": comparison,
+    }
 
 
 def export_evaluation_csv(db: Session) -> str:

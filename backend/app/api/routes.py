@@ -998,10 +998,33 @@ def get_evaluation_metrics(
 def compare_autonomy_modes(
     service_name: str = "checkout-api",
     seed: int = 42,
+    trials: int = Query(default=1, ge=1, le=5),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("ADMIN", "SRE-LEAD", "SRE")),
 ):
-    return run_ab_comparison_experiment(db, service_name=service_name, seed=seed)
+    return run_ab_comparison_experiment(db, service_name=service_name, seed=seed, trials=trials)
+
+
+@router.get("/evaluation/experiments", tags=["Evaluation"])
+def list_experiments(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.models import ExperimentRun
+    exps = db.query(ExperimentRun).order_by(ExperimentRun.created_at.desc()).limit(20).all()
+    return [
+        {
+            "experiment_id": e.id,
+            "service_name": e.service_name,
+            "seed": e.seed,
+            "trials_per_scenario": e.trials_per_scenario,
+            "monitoring_mode": e.monitoring_mode,
+            "llm_provider": e.llm_provider,
+            "llm_model": e.llm_model,
+            "created_at": e.created_at,
+        }
+        for e in exps
+    ]
 
 
 @router.get("/evaluation/export", tags=["Evaluation"])

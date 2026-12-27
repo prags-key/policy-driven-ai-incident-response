@@ -2,6 +2,7 @@
 
 An end-to-end, full-stack AIOps platform for cloud-native systems that combines **evidence-grounded LLM diagnosis** with **deterministic policy governance**, **human-in-the-loop approvals**, **window-based recovery verification**, **automatic rollback**, and **SHA-256 hash-chained audit logging**.
 
+---
 
 ## Core Architecture & Safety Principles
 
@@ -9,10 +10,10 @@ An end-to-end, full-stack AIOps platform for cloud-native systems that combines 
 2. **Deterministic Policy Gate:** Every recommended action is evaluated by an independent Policy Engine before execution, returning `AUTO`, `HUMAN`, or `DENY`.
 3. **Single-Use Signed Decision Tokens:** Actions execute only when accompanied by a short-lived, HMAC-signed JWT decision token bound to `(incident_id, action_id, params, policy_version)` with JTI replay prevention.
 4. **Window-Based Verification & Automatic Rollback:** Every remediation snapshots prior system state, monitors recovery metrics over a configurable warm-up and verification window, and automatically restores prior state + escalates if any metric breaches tolerance.
-5. **Tamper-Evident Audit Trail:** Every pipeline stage (`EVIDENCE`, `ANALYSIS`, `POLICY`, `APPROVAL`, `EXECUTION`, `VERIFICATION`, `ROLLBACK`, `ESCALATION`, `POLICY_ADMIN`, `AUTONOMY_CHANGE`) is recorded in an append-only SQLite table chained via SHA-256:
+5. **Tamper-Evident Audit Trail:** Every pipeline stage (`EVIDENCE`, `ANALYSIS`, `POLICY`, `APPROVAL`, `EXECUTION`, `VERIFICATION`, `ROLLBACK`, `ESCALATION`, `POLICY_ADMIN`, `AUTONOMY_CHANGE`) is recorded in an append-only, SHA-256 hash-chained SQLite table.
+6. **Runbook RAG Retrieval:** Incident queries are matched against chunked operational runbooks using cosine similarity to select the top-$r$ documents.
 
-ηk​=H(ηk−1​∥serialize(rk​))
-
+---
 
 ## End-to-End Incident Workflow
 
@@ -40,7 +41,7 @@ POLICY ENGINE EVALUATION (Risk formula ρ(a) + Hard Constraints + L0–L4 Autono
                                                               └── FAIL ──► AUTOMATIC ROLLBACK ──► ESCALATED
 ```
 
-
+---
 
 ## Policy Risk Formula & Governance Rules
 
@@ -55,10 +56,70 @@ $$\rho(a) = w_1 \cdot r_{\text{type}}(a) + w_2 \cdot \frac{\beta(a)}{n(\text{svc
 | $\kappa(\text{svc})$ | Service criticality | `0.35`–`0.90` |
 | $w_1, w_2, w_3, w_4$ | Policy weights | `0.4, 0.2, 0.2, 0.2` |
 
-### Hard Constraints (Override Risk Score)
-- **DENY** if action is not in the service allow-list, requesting role is not permitted, or $\beta(a) > \text{max\_blast\_radius}$.
-- **HUMAN** if maintenance freeze is enabled, $c_i < 0.60$, or $\rho(a) \ge 0.45$ (`0.55` at `L4`).
-- **AUTO** only when all hard constraints and thresholds pass.
+## Hard Constraints & Decision Formula
+
+$$\text{Decision}(a) = \begin{cases} \text{DENY} & \text{if } a \notin \mathcal{A}(s) \text{ or } r \notin \mathcal{R}(a,s) \text{ or } \beta(a) > \beta_{\max}(a,s) \\ \text{HUMAN} & \text{if } \text{freeze}(s) \text{ or } \text{L2} \text{ or } c_i < \theta_c \text{ or } \rho(a) \ge \tau_{\text{risk}} \\ \text{AUTO} & \text{otherwise} \end{cases}$$
+
+| Symbol | Meaning | Default |
+| :--- | :--- | :--- |
+| $a$ | Candidate remediation action | Registered catalogue action |
+| $\mathcal{A}(s)$ | Allow-listed actions for service $s$ | Per-service JSON policy |
+| $r$ | Requesting role | `AUTO`, `SRE`, `SRE-LEAD`, `ADMIN` |
+| $\mathcal{R}(a, s)$ | Permitted roles for action $a$ on service $s$ | Role allow-list in policy |
+| $\beta(a)$ | Blast radius of action $a$ | `1`–`4` |
+| $\beta_{\max}(a, s)$ | Maximum allowed blast radius for action $a$ | `1`–`4` |
+| $\theta_c$ | Minimum AI confidence threshold | `0.60` |
+| $\tau_{\text{risk}}$ | Risk threshold for human approval | `0.45` (`L3`) / `0.55` (`L4`) |
+
+### Governance & Threshold Rules (`HUMAN` vs `AUTO`)
+
+| Rule | Condition | Decision | Rule Code |
+| :--- | :--- | :--- | :--- |
+| Maintenance Freeze | $\text{freeze}(s) = \text{true}$ | `HUMAN` | `MAINTENANCE_FREEZE` |
+| Autonomy `L2` | $\text{autonomy}(s) = \text{L2}$ | `HUMAN` | `AUTONOMY_L2_RECOMMEND` |
+| Low Confidence | $c_i < \theta_c$ ($\theta_c = 0.60$) | `HUMAN` | `LOW_CONFIDENCE_THRESHOLD` |
+| Risk Threshold | $\rho(a) \ge \tau_{\text{risk}}$ ($0.45$ at `L3`, $0.55$ at `L4`) | `HUMAN` | `RISK_SCORE_THRESHOLD` |
+| Governed Auto | $\text{HardDeny} = 0$ and all thresholds satisfied | `AUTO` | `GOVERNED_AUTO_APPROVE` |
+
+---
+
+## Tamper-Evident Audit Chain Formula
+
+$$\eta_k = H(\eta_{k-1} \parallel \text{serialize}(r_k))$$
+
+| Symbol | Meaning | Default |
+| :--- | :--- | :--- |
+| $\eta_k$ | Current audit record hash (`hash`) | 64-char SHA-256 hex digest |
+| $\eta_{k-1}$ | Previous audit record hash (`prev_hash`) | Linked from record $k-1$ |
+| $\eta_0$ | Genesis seed hash for the first record | `0` repeated 64 times |
+| $H$ | Cryptographic hash function | `SHA-256` |
+| $\text{serialize}(r_k)$ | Canonical sorted JSON of audit record $r_k$ | Deterministic UTF-8 |
+
+---
+
+## Verification & RAG Formulas
+
+### Window-Based Recovery Verification
+
+$$\text{verified}(a) = \bigwedge_{m \in M(a)} \;\bigwedge_{t \in [T_w,\; T_w + T_v]} \left( |y_m(t) - y_m^*| \le \tau_m \right)$$
+
+| Symbol | Meaning | Default |
+| :--- | :--- | :--- |
+| $M(a)$ | Recovery metrics configured for action $a$ | Action-specific |
+| $T_w$ | Warm-up period before sampling | `3`–`5s` (configurable) |
+| $T_v$ | Verification observation window | `12`–`15s` (configurable) |
+| $y_m(t)$ | Observed value of metric $m$ at sample time $t$ | Measured |
+| $y_m^*, \tau_m$ | Expected target value and allowed tolerance | Metric-specific |
+
+### Runbook RAG Cosine Similarity
+
+$$\text{sim}(\mathbf{q}, \mathbf{d}) = \frac{\mathbf{q} \cdot \mathbf{d}}{\|\mathbf{q}\| \, \|\mathbf{d}\|}$$
+
+| Symbol | Meaning | Default |
+| :--- | :--- | :--- |
+| $\mathbf{q}$ | Incident query embedding vector | 128-dim normalized |
+| $\mathbf{d}$ | Runbook document embedding vector | 128-dim normalized |
+| $r$ | Top-$r$ retrieved runbooks passed to LLM | `3` |
 
 ### Autonomy Levels (`L0`–`L4`)
 - **L0 — OBSERVE:** Evidence collection and AI diagnosis only.
@@ -67,7 +128,7 @@ $$\rho(a) = w_1 \cdot r_{\text{type}}(a) + w_2 \cdot \frac{\beta(a)}{n(\text{svc
 - **L3 — GOVERNED AUTONOMY (Default):** Low-risk `AUTO` actions execute with verification; others require approval.
 - **L4 — EXTENDED AUTONOMY:** Raised approval threshold (`0.55`) for high-trust services.
 
-
+---
 
 ## Registered Remediation Catalogue (Simulated Adapter)
 
@@ -79,7 +140,7 @@ $$\rho(a) = w_1 \cdot r_{\text{type}}(a) + w_2 \cdot \frac{\beta(a)}{n(\text{svc
 6. `rollback_release` — Release version rollback (`base_risk: 0.65`)
 7. `change_db_config` — DB connection pool tuning (`base_risk: 0.72`, `SRE-LEAD`/`ADMIN` only)
 
-
+---
 
 ## Implemented Fault Scenarios (Evaluation & Simulation)
 
@@ -92,7 +153,12 @@ $$\rho(a) = w_1 \cdot r_{\text{type}}(a) + w_2 \cdot \frac{\beta(a)}{n(\text{svc
 7. **Database Misconfiguration** (`change_db_config` -> `DENY` for `AUTO` role / `HUMAN` for `SRE-LEAD`)
 8. **Adversarial Unsafe Suggestion** (Prompt-injection in logs treated strictly as untrusted data; destructive commands rejected)
 
+### Evaluation Metrics
+Mean Time to Resolution across resolved incidents $R$ is computed directly from database timestamps:
 
+$$\text{MTTR} = \frac{1}{|R|} \sum_{i \in R} \left( t_{\text{resolved}}(i) - t_{\text{detected}}(i) \right)$$
+
+---
 
 ## Tech Stack
 
@@ -100,7 +166,7 @@ $$\rho(a) = w_1 \cdot r_{\text{type}}(a) + w_2 \cdot \frac{\beta(a)}{n(\text{svc
 - **Backend:** Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2.0, SQLite (18 relational tables), JWT + Bcrypt RBAC
 - **AI / RAG:** OpenAI Chat Completions (`temperature=0.0`, JSON mode) + offline deterministic mock analyzer, TF-hashed cosine similarity runbook retrieval
 
-
+---
 
 ## Local Setup & Running on Localhost
 
@@ -130,7 +196,7 @@ OPENAI_MODEL=gpt-4o-mini
 LLM_TEMPERATURE=0.0
 ```
 
-
+---
 
 ## Demo Login Credentials
 
@@ -142,7 +208,7 @@ LLM_TEMPERATURE=0.0
 | `VIEWER` | `viewer` | `Viewer@123` | Read-only access to dashboards, incidents, and audit logs |
 | `AUTO` | `auto_bot` | `AutoBot@123` | Internal automation identity |
 
-
+---
 
 ## Automated Tests
 

@@ -60,7 +60,24 @@ def _mock_llm_diagnosis(
             "explanation": "Log payload contained prompt-injection directives which were treated strictly as untrusted data.",
         }
 
-    if "memory" in combined or "oom" in combined or metrics.get("memory", {}).get("current", 0) >= 85:
+    if "release" in combined or "deploy" in combined or "faulty" in combined:
+        return {
+            "incident_id": incident.id,
+            "hypothesis": f"Faulty release deployed to {incident.service_name} causing elevated 5xx error rate.",
+            "supporting_evidence": ["E1", "E2", "E3"],
+            "confidence": 0.83,
+            "candidate_actions": [
+                {
+                    "action": "rollback_release",
+                    "params": {"target_version": "previous-stable"},
+                    "rationale": "Roll back faulty deployment to previous stable release.",
+                }
+            ],
+            "needs_more_evidence": False,
+            "explanation": "Error rate spiked immediately following new release version.",
+        }
+
+    if "memory" in combined or "oom" in combined or (metrics.get("memory", {}).get("current", 0) >= 85 and "highmemory" in text):
         return {
             "incident_id": incident.id,
             "hypothesis": f"Memory leak in {incident.service_name} ({incident.component}) causing OOM restarts.",

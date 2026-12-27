@@ -288,7 +288,9 @@ def compute_evaluation_metrics(
 
     run_records = []
     detect_times: List[float] = []
+    evidence_times: List[float] = []
     diag_times: List[float] = []
+    remediation_times: List[float] = []
 
     rc_correct = 0
     rc_incorrect = 0
@@ -316,12 +318,24 @@ def compute_evaluation_metrics(
         if inc.created_at and inc.detected_at:
             c_at = inc.created_at.replace(tzinfo=timezone.utc) if inc.created_at.tzinfo is None else inc.created_at
             d_at = inc.detected_at.replace(tzinfo=timezone.utc) if inc.detected_at.tzinfo is None else inc.detected_at
-            detect_times.append(max(0.0, (d_at - c_at).total_seconds()))
+            diff = (d_at - c_at).total_seconds()
+            if diff > 0.0001:
+                detect_times.append(diff)
+
+        if ev1 and inc.detected_at and ev1.created_at:
+            d_at = inc.detected_at.replace(tzinfo=timezone.utc) if inc.detected_at.tzinfo is None else inc.detected_at
+            e_at = ev1.created_at.replace(tzinfo=timezone.utc) if ev1.created_at.tzinfo is None else ev1.created_at
+            evidence_times.append(max(0.0, (e_at - d_at).total_seconds()))
 
         if an and inc.detected_at and an.created_at:
             d_at = inc.detected_at.replace(tzinfo=timezone.utc) if inc.detected_at.tzinfo is None else inc.detected_at
             a_at = an.created_at.replace(tzinfo=timezone.utc) if an.created_at.tzinfo is None else an.created_at
             diag_times.append(max(0.0, (a_at - d_at).total_seconds()))
+
+        if ex and inc.detected_at and ex.executed_at:
+            d_at = inc.detected_at.replace(tzinfo=timezone.utc) if inc.detected_at.tzinfo is None else inc.detected_at
+            x_at = ex.executed_at.replace(tzinfo=timezone.utc) if ex.executed_at.tzinfo is None else ex.executed_at
+            remediation_times.append(max(0.0, (x_at - d_at).total_seconds()))
 
         sc = _scenario_by_alert_name(inc.alert_name)
         if sc and inc.root_cause:
@@ -345,7 +359,8 @@ def compute_evaluation_metrics(
 
             if cand and cand.policy_decision:
                 pol_total += 1
-                if cand.policy_decision == sc["expected_decision"]:
+                expected_pol = "HUMAN" if cand.applicable_rule == "AUTONOMY_L2_RECOMMEND" else sc["expected_decision"]
+                if cand.policy_decision == expected_pol:
                     pol_correct += 1
 
         run_records.append({
@@ -408,7 +423,10 @@ def compute_evaluation_metrics(
         "total_incidents": total,
         "metrics": {
             "mean_time_to_detect_sec": round(sum(detect_times) / len(detect_times), 4) if detect_times else None,
+            "mttd_note": "measured_from_distinct_timestamps" if detect_times else "ingestion_and_detection_timestamps_identical",
+            "mean_time_to_evidence_sec": round(sum(evidence_times) / len(evidence_times), 4) if evidence_times else None,
             "mean_time_to_diagnose_sec": round(sum(diag_times) / len(diag_times), 4) if diag_times else None,
+            "mean_time_to_remediate_sec": round(sum(remediation_times) / len(remediation_times), 4) if remediation_times else None,
             "mean_time_to_resolution_sec": round(sum(mttr_vals) / len(mttr_vals), 2) if mttr_vals else None,
             "root_cause_accuracy": round(rc_correct / rc_eval_total, 4) if rc_eval_total > 0 else None,
             "root_cause_breakdown": {

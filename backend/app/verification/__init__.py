@@ -190,10 +190,17 @@ def verify_and_maybe_rollback(
         # Genuine service degradation / failed verification: automatic rollback to prior state
         service = db.query(Service).filter(Service.name == incident.service_name).first()
         prior = execution.prior_state or {}
-        if service:
+        restoration_verified = False
+        if service and prior:
             service.health_status = prior.get("health_status", "DEGRADED")
             service.instance_count = int(prior.get("instance_count", service.instance_count))
-            service.simulated_state = prior.get("simulated_state", {})
+            service.simulated_state = dict(prior.get("simulated_state", {}))
+            db.flush()
+            restoration_verified = (
+                service.health_status == prior.get("health_status", "DEGRADED")
+                and service.instance_count == int(prior.get("instance_count", service.instance_count))
+                and service.simulated_state == prior.get("simulated_state", {})
+            )
 
         inverse = action.inverse_action if action else f"revert_{execution.action_id}"
         rollback_rec = RollbackRecord(
@@ -202,9 +209,13 @@ def verify_and_maybe_rollback(
             verification_id=ver_rec.id,
             inverse_action=inverse,
             restored_state=prior,
-            restoration_verified=True,
-            status="SUCCESS",
-            reason="Verification failed; restored prior simulated state and escalated incident.",
+            restoration_verified=restoration_verified,
+            status="SUCCESS" if restoration_verified else "FAILED",
+            reason=(
+                "Verification failed; restored prior simulated state and escalated incident."
+                if restoration_verified
+                else "Verification failed and rollback restoration check failed."
+            ),
         )
         db.add(rollback_rec)
         ROLLBACK_COUNT.labels(action_id=execution.action_id).inc()

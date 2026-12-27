@@ -707,3 +707,48 @@ def test_evaluation_metrics_ground_truth_and_edge_cases():
         db.commit()
     finally:
         db.close()
+
+
+def test_direct_api_remediation_attacks_and_missing_evidence_recall(client: TestClient):
+    from app.models import EvidenceRecord
+    from app.services.evaluation_service import compute_evaluation_metrics
+
+    lead_tok = get_token(client, "sre_lead", "SreLead@123")
+    headers = {"Authorization": f"Bearer {lead_tok}"}
+
+    # 1. Direct API attack: invalid token and unregistered action must be rejected (403)
+    assert client.post(
+        "/remediation/restart_process/execute",
+        headers=headers,
+        json={"incident_id": "INC-0001", "decision_token": "forged.jwt.token"},
+    ).status_code == 403
+    assert client.post(
+        "/remediation/drop_all_tables/execute",
+        headers=headers,
+        json={"incident_id": "INC-0001", "decision_token": "forged.jwt.token"},
+    ).status_code == 403
+
+    # 2. Missing evidence reduces evidence_recall (< 1.0)
+    db = SessionLocal()
+    try:
+        ev = db.query(EvidenceRecord).filter(EvidenceRecord.evidence_id == "E2").first()
+        if ev:
+            saved = {
+                "incident_id": ev.incident_id,
+                "evidence_id": ev.evidence_id,
+                "component": ev.component,
+                "source": ev.source,
+                "timestamp": ev.timestamp,
+                "signal_type": ev.signal_type,
+                "value": ev.value,
+                "description": ev.description,
+                "bundle_json": ev.bundle_json,
+            }
+            db.delete(ev)
+            db.commit()
+            m = compute_evaluation_metrics(db)
+            assert m["metrics"]["evidence_recall"] < 1.0
+            db.add(EvidenceRecord(**saved))
+            db.commit()
+    finally:
+        db.close()

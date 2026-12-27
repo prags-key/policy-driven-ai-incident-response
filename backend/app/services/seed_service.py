@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List
@@ -6,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.agents.runbook_rag import chunk_text, compute_text_embedding
 from app.audit import append_audit_record
+from app.config import get_settings
 from app.integrations.metrics_exporter import set_service_health_metric
 from app.models import (
     Incident,
@@ -25,13 +27,15 @@ RUNBOOKS_DIR = Path(__file__).resolve().parents[2] / "runbooks"
 POLICIES_DIR = Path(__file__).resolve().parents[2] / "policies"
 
 
-SEED_USERS = [
+# Local development / demo-only accounts. Never seeded when APP_ENV=production.
+DEMO_SEED_USERS = [
     ("admin", "admin@aiops.local", "System Administrator", "Admin@123", "ADMIN"),
     ("sre_lead", "sre.lead@aiops.local", "Elena Vance (SRE Lead)", "SreLead@123", "SRE-LEAD"),
     ("sre_eng", "sre.eng@aiops.local", "Marcus Chen (SRE)", "SreEng@123", "SRE"),
     ("viewer", "viewer@aiops.local", "Audit Viewer", "Viewer@123", "VIEWER"),
     ("auto_bot", "auto@aiops.local", "Autonomous Remediation Identity", "AutoBot@123", "AUTO"),
 ]
+SEED_USERS = DEMO_SEED_USERS
 
 SEED_SERVICES = [
     {
@@ -383,19 +387,38 @@ def _default_policy_for_service(svc: Dict) -> Dict:
 
 
 def seed_database(db: Session) -> None:
-    # 1. Users
-    for username, email, full_name, pwd, role in SEED_USERS:
-        if not db.query(User).filter(User.username == username).first():
-            db.add(
-                User(
-                    username=username,
-                    email=email,
-                    full_name=full_name,
-                    hashed_password=hash_password(pwd),
-                    role=role,
-                    is_active=True,
+    settings = get_settings()
+
+    # 1. Users: demo accounts are strictly restricted to non-production environments
+    if not settings.is_production and settings.SEED_DEMO_USERS:
+        for username, email, full_name, pwd, role in DEMO_SEED_USERS:
+            if not db.query(User).filter(User.username == username).first():
+                db.add(
+                    User(
+                        username=username,
+                        email=email,
+                        full_name=full_name,
+                        hashed_password=hash_password(pwd),
+                        role=role,
+                        is_active=True,
+                    )
                 )
-            )
+    elif settings.is_production:
+        bootstrap_pw = os.getenv("BOOTSTRAP_ADMIN_PASSWORD", "").strip()
+        bootstrap_user = os.getenv("BOOTSTRAP_ADMIN_USERNAME", "admin").strip() or "admin"
+        demo_passwords = {u[3] for u in DEMO_SEED_USERS}
+        if bootstrap_pw and bootstrap_pw not in demo_passwords and len(bootstrap_pw) >= 12:
+            if not db.query(User).filter(User.username == bootstrap_user).first():
+                db.add(
+                    User(
+                        username=bootstrap_user,
+                        email=os.getenv("BOOTSTRAP_ADMIN_EMAIL", "admin@localhost"),
+                        full_name="Initial Production Administrator",
+                        hashed_password=hash_password(bootstrap_pw),
+                        role="ADMIN",
+                        is_active=True,
+                    )
+                )
 
     # 2. Services & Policies
     POLICIES_DIR.mkdir(parents=True, exist_ok=True)

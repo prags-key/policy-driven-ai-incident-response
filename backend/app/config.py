@@ -1,6 +1,19 @@
 from functools import lru_cache
+import secrets
 from typing import List
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+KNOWN_DEV_SECRETS = {
+    "",
+    "dev-secret-key-change-in-production",
+    "dev-decision-token-secret-change-in-production",
+    "change-this-to-a-strong-random-secret-key-in-production",
+    "change-this-to-another-strong-secret-for-decision-tokens",
+    "changeme",
+    "secret",
+}
 
 
 class Settings(BaseSettings):
@@ -14,6 +27,7 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     DEBUG: bool = True
     LOG_LEVEL: str = "INFO"
+    SEED_DEMO_USERS: bool = True
 
     # Observability & Monitoring
     PROMETHEUS_URL: str = ""
@@ -21,8 +35,8 @@ class Settings(BaseSettings):
     ELASTICSEARCH_INDEX: str = "logs-*"
     MONITORING_MODE: str = "auto"  # "auto", "live", or "simulated"
 
-    SECRET_KEY: str = "dev-secret-key-change-in-production"
-    DECISION_TOKEN_SECRET: str = "dev-decision-token-secret-change-in-production"
+    SECRET_KEY: str = ""
+    DECISION_TOKEN_SECRET: str = ""
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
     DECISION_TOKEN_EXPIRE_SECONDS: int = 300
@@ -50,6 +64,35 @@ class Settings(BaseSettings):
 
     AUDIT_GENESIS_HASH: str = "0" * 64
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    @property
+    def is_production(self) -> bool:
+        return self.APP_ENV.strip().lower() in {"production", "prod"}
+
+    @model_validator(mode="after")
+    def _validate_and_initialize_secrets(self) -> "Settings":
+        if self.is_production:
+            if self.SECRET_KEY.strip() in KNOWN_DEV_SECRETS or len(self.SECRET_KEY.strip()) < 32:
+                raise ValueError(
+                    "APP_ENV=production requires a strong non-default SECRET_KEY (>= 32 characters)."
+                )
+            if (
+                self.DECISION_TOKEN_SECRET.strip() in KNOWN_DEV_SECRETS
+                or len(self.DECISION_TOKEN_SECRET.strip()) < 32
+            ):
+                raise ValueError(
+                    "APP_ENV=production requires a strong non-default DECISION_TOKEN_SECRET (>= 32 characters)."
+                )
+            if self.SECRET_KEY == self.DECISION_TOKEN_SECRET:
+                raise ValueError(
+                    "SECRET_KEY and DECISION_TOKEN_SECRET must be distinct in production."
+                )
+        else:
+            if not self.SECRET_KEY.strip():
+                self.SECRET_KEY = secrets.token_urlsafe(48)
+            if not self.DECISION_TOKEN_SECRET.strip():
+                self.DECISION_TOKEN_SECRET = secrets.token_urlsafe(48)
+        return self
 
     @property
     def cors_origins_list(self) -> List[str]:

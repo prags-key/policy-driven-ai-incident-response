@@ -910,3 +910,61 @@ def test_readiness_endpoint(client: TestClient):
     assert body["services"] >= 5
     assert body["policies"] >= 5
     assert body["runbooks"] >= 7
+
+
+def test_production_secret_validation_and_demo_seeding_guard(monkeypatch):
+    import pytest
+    from pydantic import ValidationError
+    from app.config import Settings
+
+    # 1. Production rejects known dev/empty/short/duplicate secrets
+    for bad_secret in ("", "dev-secret-key-change-in-production", "short-secret"):
+        with pytest.raises(ValidationError):
+            Settings(
+                _env_file=None,
+                APP_ENV="production",
+                SECRET_KEY=bad_secret,
+                DECISION_TOKEN_SECRET="prod-decision-secret-0123456789abcdef0123456789",
+            )
+
+    with pytest.raises(ValidationError):
+        same_secret = "shared-secret-value-0123456789abcdef0123456789"
+        Settings(
+            _env_file=None,
+            APP_ENV="production",
+            SECRET_KEY=same_secret,
+            DECISION_TOKEN_SECRET=same_secret,
+        )
+
+    # 2. Valid distinct >=32 char secrets succeed in production
+    prod_settings = Settings(
+        _env_file=None,
+        APP_ENV="production",
+        SECRET_KEY="prod-jwt-secret-0123456789abcdef0123456789abcdef",
+        DECISION_TOKEN_SECRET="prod-dtok-secret-0123456789abcdef0123456789abcdef",
+    )
+    assert prod_settings.is_production is True
+
+    # 3. Development auto-generates strong distinct random secrets when omitted
+    dev_settings = Settings(_env_file=None, APP_ENV="development", SECRET_KEY="", DECISION_TOKEN_SECRET="")
+    assert len(dev_settings.SECRET_KEY) >= 32
+    assert len(dev_settings.DECISION_TOKEN_SECRET) >= 32
+    assert dev_settings.SECRET_KEY != dev_settings.DECISION_TOKEN_SECRET
+
+    # 4. Production never seeds demo users even if SEED_DEMO_USERS=true
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from app.database import Base
+    from app.models import User
+    from app.services.seed_service import seed_database
+
+    eng = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=eng)
+    MemSession = sessionmaker(bind=eng)
+    db = MemSession()
+    try:
+        monkeypatch.setattr("app.services.seed_service.get_settings", lambda: prod_settings)
+        seed_database(db)
+        assert db.query(User).count() == 0
+    finally:
+        db.close()

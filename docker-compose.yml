@@ -7,11 +7,16 @@ services:
     mem_limit: 512m
     ports:
       - "8000:8000"
-    env_file:
-      - ./backend/.env.example
     environment:
+      - APP_ENV=${APP_ENV:-development}
+      - SECRET_KEY=${SECRET_KEY:-}
+      - DECISION_TOKEN_SECRET=${DECISION_TOKEN_SECRET:-}
+      - SEED_DEMO_USERS=${SEED_DEMO_USERS:-false}
       - PROMETHEUS_URL=http://prometheus:9090
-      - MONITORING_MODE=auto
+      - MONITORING_MODE=${MONITORING_MODE:-auto}
+      - AI_PROVIDER=${AI_PROVIDER:-mock}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
     volumes:
       - ./backend:/app
     depends_on:

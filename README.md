@@ -209,15 +209,30 @@ LLM_TEMPERATURE=0.0
 
 ---
 
-## Demo Login Credentials
+## Local Demo Login Credentials (Development / `docker-compose.demo.yml` Only)
 
-| Role | Username | Password | Permissions |
+> **Security Notice:** The accounts below are **local demo-only identities** seeded automatically only when `APP_ENV=development` and `SEED_DEMO_USERS=true` (such as `docker-compose.demo.yml` or local `uvicorn`). They are **never** seeded when `APP_ENV=production` and must not be reused in any deployment.
+
+| Role | Username | Demo Password | Permissions |
 | :--- | :--- | :--- | :--- |
 | `ADMIN` | `admin` | `Admin@123` | Full system, policy, user & incident access |
 | `SRE-LEAD` | `sre_lead` | `SreLead@123` | Manage policies, autonomy levels, approve high-risk actions |
 | `SRE` | `sre_eng` | `SreEng@123` | Investigate incidents, trigger analysis, approve actions |
 | `VIEWER` | `viewer` | `Viewer@123` | Read-only access to dashboards, incidents, and audit logs |
 | `AUTO` | `auto_bot` | `AutoBot@123` | Internal automation identity |
+
+---
+
+## Deployment Credential Initialization & Secret Rotation
+
+When deploying outside local development (`APP_ENV=production`):
+1. **Generate strong distinct secrets** (at least 32 characters; known dev placeholders are rejected at startup):
+   ```powershell
+   python -c "import secrets; print('SECRET_KEY=' + secrets.token_urlsafe(48)); print('DECISION_TOKEN_SECRET=' + secrets.token_urlsafe(48))"
+   ```
+2. **Disable demo user seeding** by setting `SEED_DEMO_USERS=false` (enforced automatically when `APP_ENV=production`).
+3. **Bootstrap an initial production admin** (optional, one-time) via `BOOTSTRAP_ADMIN_USERNAME` and a non-demo `BOOTSTRAP_ADMIN_PASSWORD` (`>= 12` chars) in your deployment environment, then remove `BOOTSTRAP_ADMIN_PASSWORD` after first startup.
+4. **Rotate secrets safely:** Update `SECRET_KEY` (invalidates existing user JWTs; users re-authenticate) and `DECISION_TOKEN_SECRET` (invalidates any unconsumed decision tokens; pending approvals must re-issue tokens) in `.env` or your secret manager and restart the backend service.
 
 ---
 
@@ -236,9 +251,14 @@ npm run build
 
 ## Docker Compose Deployment (Backend + Frontend + Prometheus + Node Exporter + cAdvisor)
 
-```powershell
-docker compose up -d --build
-```
+- **Simulation Demo Mode** (starts with `APP_ENV=development`, `SEED_DEMO_USERS=true`, `MONITORING_MODE=simulated`):
+  ```powershell
+  docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --build
+  ```
+- **Standard Deployment** (uses environment-configured `APP_ENV`, `SECRET_KEY`, `DECISION_TOKEN_SECRET`, `SEED_DEMO_USERS=false`):
+  ```powershell
+  docker compose up -d --build
+  ```
 - **Dashboard UI:** `http://localhost:5173`
 - **Backend API & Docs:** `http://127.0.0.1:8000/docs`
 - **Prometheus UI:** `http://localhost:9090`

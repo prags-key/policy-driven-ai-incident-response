@@ -1,4 +1,6 @@
 services:
   backend:
     environment:
+      - APP_ENV=development
+      - SEED_DEMO_USERS=true
       - MONITORING_MODE=simulated

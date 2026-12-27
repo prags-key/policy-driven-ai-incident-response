@@ -96,7 +96,11 @@ export const OverviewPage: React.FC = () => {
                     <Cell key={idx} fill={COLORS[idx % COLORS.length]} />
                   ))}
                 </Pie>
-                <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', fontSize: 12 }} />
+                <Tooltip
+                  contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', fontSize: 12, color: '#f8fafc' }}
+                  itemStyle={{ color: '#f8fafc' }}
+                  labelStyle={{ color: '#f8fafc' }}
+                />
               </PieChart>
             </ResponsiveContainer>
           </div>
@@ -110,7 +114,11 @@ export const OverviewPage: React.FC = () => {
                 <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                 <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} />
                 <YAxis stroke="#94a3b8" fontSize={12} allowDecimals={false} />
-                <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', fontSize: 12 }} />
+                <Tooltip
+                  contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', fontSize: 12, color: '#f8fafc' }}
+                  itemStyle={{ color: '#f8fafc' }}
+                  labelStyle={{ color: '#f8fafc' }}
+                />
                 <Bar dataKey="value" fill="#06b6d4" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -125,7 +133,11 @@ export const OverviewPage: React.FC = () => {
                 <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                 <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} />
                 <YAxis stroke="#94a3b8" fontSize={12} allowDecimals={false} />
-                <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', fontSize: 12 }} />
+                <Tooltip
+                  contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', fontSize: 12, color: '#f8fafc' }}
+                  itemStyle={{ color: '#f8fafc' }}
+                  labelStyle={{ color: '#f8fafc' }}
+                />
                 <Bar dataKey="value" fill="#3b82f6" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>

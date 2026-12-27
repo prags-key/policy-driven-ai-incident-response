@@ -39,7 +39,11 @@ export const VerificationPage: React.FC = () => {
                 <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                 <XAxis dataKey="sample_index" stroke="#94a3b8" fontSize={12} />
                 <YAxis stroke="#94a3b8" fontSize={12} />
-                <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', fontSize: 12 }} />
+                <Tooltip
+                  contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', fontSize: 12, color: '#f8fafc' }}
+                  itemStyle={{ color: '#f8fafc' }}
+                  labelStyle={{ color: '#f8fafc' }}
+                />
                 <Line type="monotone" dataKey="cpu_percent" name="CPU %" stroke="#06b6d4" strokeWidth={2} />
                 <Line type="monotone" dataKey="memory_percent" name="Memory %" stroke="#3b82f6" strokeWidth={2} />
                 <Line type="monotone" dataKey="disk_percent" name="Disk %" stroke="#f59e0b" strokeWidth={2} />

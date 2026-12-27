@@ -209,7 +209,7 @@ SEED_ACTIONS = [
         },
         "required_role": "SRE",
         "base_risk": 0.65,
-        "max_blast_radius": 4,
+        "max_blast_radius": 8,
         "recovery_metrics": ["error_rate", "availability", "p95_latency_ms"],
         "verification_config": {
             "warmup_seconds": 5,
@@ -366,7 +366,7 @@ def _default_policy_for_service(svc: Dict) -> Dict:
             "rollback_release": {
                 "allowed": True,
                 "base_risk": 0.65,
-                "max_blast_radius": 4,
+                "max_blast_radius": 8,
                 "permitted_roles": ["AUTO", "SRE", "SRE-LEAD", "ADMIN"],
                 "permitted_param_overrides": ["target_version"],
             },

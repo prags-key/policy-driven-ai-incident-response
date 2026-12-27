@@ -148,7 +148,7 @@ def _mock_llm_diagnosis(
             "explanation": "Error rate spiked immediately following new release version.",
         }
 
-    if "502" in combined or "503" in combined or "gateway" in combined or "ingress" in combined:
+    if "502" in combined or "503" in combined or "bad gateway" in combined or "ingress" in combined:
         return {
             "incident_id": incident.id,
             "hypothesis": f"Ingress/worker saturation causing 502/503 responses in {incident.service_name} ({incident.component}).",

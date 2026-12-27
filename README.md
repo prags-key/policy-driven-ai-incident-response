@@ -11,7 +11,7 @@ An end-to-end, full-stack AIOps platform for cloud-native systems that combines 
 4. **Window-Based Verification & Automatic Rollback:** Every remediation snapshots prior system state, monitors recovery metrics over a configurable warm-up and verification window, and automatically restores prior state + escalates if any metric breaches tolerance.
 5. **Tamper-Evident Audit Trail:** Every pipeline stage (`EVIDENCE`, `ANALYSIS`, `POLICY`, `APPROVAL`, `EXECUTION`, `VERIFICATION`, `ROLLBACK`, `ESCALATION`, `POLICY_ADMIN`, `AUTONOMY_CHANGE`) is recorded in an append-only SQLite table chained via SHA-256:
 
-```$$\eta_k = \text{SHA256}(\eta_{k-1} \parallel \text{canonical\_json}(r_k))$$```
+$$\eta_k = \text{SHA256}(\eta_{k-1} \parallel \text{canonical\_json}(r_k))$$
 
 
 ## End-to-End Incident Workflow

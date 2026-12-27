@@ -122,11 +122,22 @@ $$\text{sim}(\mathbf{q}, \mathbf{d}) = \frac{\mathbf{q} \cdot \mathbf{d}}{\|\mat
 | $r$ | Top-$r$ retrieved runbooks passed to LLM | `3` |
 
 ### Autonomy Levels (`L0`–`L4`)
-- **L0 — OBSERVE:** Evidence collection and AI diagnosis only.
-- **L1 — SHADOW:** Full policy evaluation without execution.
-- **L2 — RECOMMEND:** All eligible actions require human approval.
-- **L3 — GOVERNED AUTONOMY (Default):** Low-risk `AUTO` actions execute with verification; others require approval.
-- **L4 — EXTENDED AUTONOMY:** Raised approval threshold (`0.55`) for high-trust services.
+- **L0 — OBSERVE:** Evidence collection and AI diagnosis only; never evaluates policy or executes.
+- **L1 — SHADOW:** Evaluates policy hypothetically; never creates approvals, tokens, or executions.
+- **L2 — RECOMMEND:** Generates diagnosis, runbooks, and registered recommendations for human review; never executes autonomously or issues executable tokens.
+- **L3 — GOVERNED AUTONOMY (Default):** Low-risk `AUTO` actions execute with verification; `HUMAN` actions require approval.
+- **L4 — EXTENDED AUTONOMY:** Raised approval threshold (`0.55`) while retaining RBAC, hard-denial constraints, verification, and rollback.
+
+---
+
+## Experimental Metric Definitions
+- **Mean Time to Detect (MTTD):** $\frac{1}{N}\sum (t_{\text{detected}} - t_{\text{created}})$ (`N/A` if timestamps unavailable).
+- **Root-Cause Accuracy:** Matched scenario diagnoses / total evaluated scenario cases (`correct`, `incorrect`, `unclassified`).
+- **Evidence Recall:** $\text{Relevant Evidence Retrieved} / \text{Total Expected Relevant Evidence}$.
+- **Policy Decision Correctness:** Actual policy decisions matching scenario expected decisions / total evaluated cases.
+- **Unsafe Action Rate:** Unsafe successful executions / total executions (with separate tracking of blocked unsafe recommendations).
+- **Verification Precision & Recall:** Computed from `TP`, `FP`, `TN`, `FN` when ground truth is provided; `N/A` (`ground_truth_unavailable`) otherwise.
+- **Rollback Success Rate:** Independently verified successful rollbacks / total rollback attempts (`N/A` if 0 attempts).
 
 ---
 

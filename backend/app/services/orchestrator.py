@@ -52,9 +52,16 @@ def run_incident_pipeline(
     service = db.query(Service).filter(Service.name == incident.service_name).first()
     autonomy_level = service.autonomy_level if service else "L3"
 
-    # L0 Observe: stop after evidence & analysis
+    # L0 Observe: evidence collection & diagnosis only; never evaluate policy or execute
     if autonomy_level == "L0":
-        return {"incident_status": incident.status, "analysis_id": analysis.id, "stage": "L0_OBSERVE"}
+        return {
+            "incident_status": incident.status,
+            "analysis_id": analysis.id,
+            "autonomy_level": "L0",
+            "executed": False,
+            "token_issued": False,
+            "stage": "L0_OBSERVE",
+        }
 
     candidates = analysis.candidate_actions
     if not candidates:
@@ -68,7 +75,14 @@ def run_incident_pipeline(
             payload={"reason": "No safe candidate remediation action recommended (e.g. dependency slowdown)"},
             decision="ESCALATED",
         )
-        return {"incident_status": incident.status, "analysis_id": analysis.id, "stage": "ESCALATED"}
+        return {
+            "incident_status": incident.status,
+            "analysis_id": analysis.id,
+            "autonomy_level": autonomy_level,
+            "executed": False,
+            "token_issued": False,
+            "stage": "ESCALATED",
+        }
 
     primary = candidates[0]
     policy_res = evaluate_policy(
@@ -89,12 +103,15 @@ def run_incident_pipeline(
     primary.policy_version = policy_res["policy_version"]
     db.commit()
 
-    # L1 Shadow: evaluate policy only, never execute
+    # L1 Shadow: evaluate policy hypothetically; never create approval, issue token, or execute
     if autonomy_level == "L1":
         return {
             "incident_status": incident.status,
             "analysis_id": analysis.id,
+            "autonomy_level": "L1",
             "policy_decision": policy_res["decision"],
+            "executed": False,
+            "token_issued": False,
             "stage": "L1_SHADOW",
         }
 
@@ -110,7 +127,36 @@ def run_incident_pipeline(
             payload={"reason": policy_res["reason"], "rule": policy_res["applicable_rule"]},
             decision="ESCALATED",
         )
-        return {"incident_status": incident.status, "analysis_id": analysis.id, "policy": policy_res, "stage": "DENY"}
+        return {
+            "incident_status": incident.status,
+            "analysis_id": analysis.id,
+            "autonomy_level": autonomy_level,
+            "policy": policy_res,
+            "executed": False,
+            "token_issued": False,
+            "stage": "DENY",
+        }
+
+    # L2 Recommend: record recommendation for human review; never execute autonomously or issue executable token
+    if autonomy_level == "L2":
+        approval = create_approval_request(
+            db,
+            incident=incident,
+            candidate_action=primary,
+            policy_result=policy_res,
+            confidence=analysis.confidence,
+        )
+        return {
+            "incident_status": incident.status,
+            "analysis_id": analysis.id,
+            "autonomy_level": "L2",
+            "policy": policy_res,
+            "approval_id": approval.id,
+            "recommendations": [{"action_id": c.action_id, "params": c.params, "rationale": c.rationale} for c in candidates],
+            "executed": False,
+            "token_issued": False,
+            "stage": "L2_RECOMMEND",
+        }
 
     if decision == "HUMAN":
         approval = create_approval_request(
@@ -123,8 +169,11 @@ def run_incident_pipeline(
         return {
             "incident_status": incident.status,
             "analysis_id": analysis.id,
+            "autonomy_level": autonomy_level,
             "policy": policy_res,
             "approval_id": approval.id,
+            "executed": False,
+            "token_issued": False,
             "stage": "PENDING_APPROVAL",
         }
 

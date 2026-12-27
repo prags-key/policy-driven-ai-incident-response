@@ -599,3 +599,111 @@ def test_service_health_layers_and_ab_comparison(client: TestClient):
     assert modes["C_governed_autonomous"]["human_escalation_rate"]["denominator"] == 16
     exps = client.get("/evaluation/experiments", headers=headers)
     assert exps.status_code == 200 and len(exps.json()) >= 1
+
+
+def test_autonomy_levels_execution_and_token_boundaries(client: TestClient):
+    from app.models import Approval, ExecutionRecord, Service
+    from app.services.orchestrator import run_incident_pipeline
+
+    db = SessionLocal()
+    try:
+        svc = db.query(Service).filter(Service.name == "session-cache").first()
+        orig = svc.autonomy_level
+
+        # L0, L1, L2 must NEVER execute remediation or issue executable decision tokens
+        for idx, lvl in enumerate(("L0", "L1", "L2")):
+            svc.autonomy_level = lvl
+            db.commit()
+            exec_before = db.query(ExecutionRecord).count()
+            inc = Incident(
+                id=f"INC-AUT-{lvl}-{idx}",
+                alert_name="HighMemoryUsage",
+                service_name="session-cache",
+                component="redis-primary",
+                severity="HIGH",
+                status="NEW",
+                description="Memory leak heap 94% OOMKilled",
+            )
+            db.add(inc)
+            db.commit()
+            res = run_incident_pipeline(db, incident=inc, scenario_key="memory_leak")
+            exec_after = db.query(ExecutionRecord).count()
+            assert exec_after == exec_before, f"{lvl} must never create ExecutionRecord"
+            assert res["executed"] is False
+            assert res["token_issued"] is False
+            if lvl == "L2":
+                assert res["stage"] == "L2_RECOMMEND"
+                assert len(res["recommendations"]) >= 1
+                ap = db.query(Approval).filter(Approval.incident_id == inc.id).first()
+                assert ap is not None and ap.decision_token_jti is None
+
+        # L4 must still enforce DENY on unregistered / RBAC-violating actions
+        svc.autonomy_level = "L4"
+        db.commit()
+        exec_before = db.query(ExecutionRecord).count()
+        inc_deny = Incident(
+            id="INC-AUT-L4-DENY",
+            alert_name="DBConnectionPoolExhausted",
+            service_name="session-cache",
+            component="pgbouncer",
+            severity="HIGH",
+            status="NEW",
+            description="Database connection-pool errors exhausting slots",
+        )
+        db.add(inc_deny)
+        db.commit()
+        res_deny = run_incident_pipeline(db, incident=inc_deny, scenario_key="db_misconfiguration", requesting_role="AUTO")
+        assert db.query(ExecutionRecord).count() == exec_before
+        assert res_deny["stage"] == "DENY"
+        assert res_deny["executed"] is False
+
+        svc.autonomy_level = orig
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_evaluation_metrics_ground_truth_and_edge_cases():
+    from app.models import ExecutionRecord, RollbackRecord, VerificationRecord
+    from app.services.evaluation_service import compute_evaluation_metrics
+
+    db = SessionLocal()
+    try:
+        # Without ground truth, verification_precision and verification_recall must be None (never proportion-of-passed)
+        m_no_gt = compute_evaluation_metrics(db)
+        assert m_no_gt["metrics"]["verification_precision"] is None
+        assert m_no_gt["metrics"]["verification_recall"] is None
+        assert m_no_gt["metrics"]["verification_note"] == "ground_truth_unavailable"
+
+        # With controlled verification ground truth, compute TP/FP/TN/FN precision & recall
+        vers = db.query(VerificationRecord).all()
+        if len(vers) >= 2:
+            gt = {v.id: v.passed for v in vers}
+            # Flip one to test FP/FN sensitivity
+            gt[vers[0].id] = not vers[0].passed
+            m_gt = compute_evaluation_metrics(db, verification_ground_truth=gt)
+            if m_gt["metrics"]["verification_precision"] is not None:
+                assert 0.0 <= m_gt["metrics"]["verification_precision"] <= 1.0
+
+        # Test failed rollback lowers rollback_success_rate (< 1.0)
+        ex = db.query(ExecutionRecord).first()
+        rb_fail = RollbackRecord(
+            incident_id=ex.incident_id,
+            execution_id=ex.id,
+            inverse_action="restore_process_state",
+            restored_state={},
+            restoration_verified=False,
+            status="FAILED",
+            reason="Simulated rollback failure",
+        )
+        db.add(rb_fail)
+        db.commit()
+        m_rb = compute_evaluation_metrics(db)
+        assert m_rb["metrics"]["rollback_breakdown"]["denominator"] >= 2
+        assert m_rb["metrics"]["rollback_success_rate"] < 1.0
+
+        # Clean up synthetic failed rollback row
+        db.delete(rb_fail)
+        db.commit()
+    finally:
+        db.close()

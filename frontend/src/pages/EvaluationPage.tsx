@@ -205,12 +205,16 @@ export const EvaluationPage: React.FC = () => {
               <span className="text-[11px] font-mono text-cyan-400">Incidents: {metrics?.total_incidents ?? 0}</span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
-              {Object.entries(metrics?.metrics || {}).map(([k, v]) => (
-                <div key={k} className="p-3 rounded-lg bg-slate-900/70 border border-slate-800">
-                  <div className="text-slate-400 capitalize">{k.replace(/_/g, ' ')}</div>
-                  <div className="text-base font-mono font-bold text-white mt-0.5">{String(v)}</div>
-                </div>
-              ))}
+              {Object.entries(metrics?.metrics || {})
+                .filter(([, v]) => typeof v !== 'object' || v === null)
+                .map(([k, v]) => (
+                  <div key={k} className="p-3 rounded-lg bg-slate-900/70 border border-slate-800">
+                    <div className="text-slate-400 capitalize">{k.replace(/_/g, ' ')}</div>
+                    <div className={`text-base font-mono font-bold mt-0.5 ${v === null || v === undefined ? 'text-slate-500' : 'text-white'}`}>
+                      {v === null || v === undefined ? 'N/A' : String(v)}
+                    </div>
+                  </div>
+                ))}
             </div>
           </div>
 

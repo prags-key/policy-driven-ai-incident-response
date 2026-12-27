@@ -987,12 +987,22 @@ def health_check(db: Session = Depends(get_db)):
 @router.get("/settings", tags=["System"])
 def get_non_secret_settings(current_user: User = Depends(get_current_user)):
     settings = get_settings()
+    if settings.AI_PROVIDER.lower() == "gemini" and settings.GEMINI_API_KEY:
+        active_provider = "gemini"
+        active_model = settings.GEMINI_MODEL
+    elif settings.AI_PROVIDER.lower() == "openai" and settings.OPENAI_API_KEY:
+        active_provider = "openai"
+        active_model = settings.OPENAI_MODEL
+    else:
+        active_provider = "mock"
+        active_model = "deterministic-mock-v1"
     return {
         "app_name": settings.APP_NAME,
         "app_env": settings.APP_ENV,
-        "ai_provider": "openai" if (settings.AI_PROVIDER == "openai" and settings.OPENAI_API_KEY) else "mock",
+        "ai_provider": active_provider,
         "openai_configured": bool(settings.OPENAI_API_KEY),
-        "openai_model": settings.OPENAI_MODEL,
+        "gemini_configured": bool(settings.GEMINI_API_KEY),
+        "openai_model": active_model,
         "llm_temperature": settings.LLM_TEMPERATURE,
         "correlation_window_minutes": settings.CORRELATION_WINDOW_MINUTES,
         "topology_hop_limit": settings.TOPOLOGY_HOP_LIMIT,

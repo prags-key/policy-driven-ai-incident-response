@@ -46,7 +46,7 @@ export const SettingsPage: React.FC = () => {
           <h2 className="text-sm font-semibold text-cyan-400">AI & Governance Configuration</h2>
           <div className="space-y-2 text-sm">
             <div className="flex justify-between"><span className="text-slate-400">AI Provider</span><span className="font-mono text-white">{settings?.ai_provider}</span></div>
-            <div className="flex justify-between"><span className="text-slate-400">OpenAI Key Configured</span><span className="font-mono text-white">{settings?.openai_configured ? 'Yes' : 'No (Mock Active)'}</span></div>
+            <div className="flex justify-between"><span className="text-slate-400">API Key Configured</span><span className="font-mono text-white">{settings?.gemini_configured ? 'Gemini Key Active' : settings?.openai_configured ? 'OpenAI Key Active' : 'No (Mock Active)'}</span></div>
             <div className="flex justify-between"><span className="text-slate-400">LLM Model / Temp</span><span className="font-mono text-white">{settings?.openai_model} (T={settings?.llm_temperature})</span></div>
             <div className="flex justify-between"><span className="text-slate-400">Min Confidence (θc)</span><span className="font-mono text-white">{settings?.min_confidence_threshold}</span></div>
             <div className="flex justify-between"><span className="text-slate-400">Human Approval Threshold</span><span className="font-mono text-white">{settings?.default_human_approval_threshold}</span></div>

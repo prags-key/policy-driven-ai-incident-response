@@ -22,9 +22,11 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str = "sqlite:///./incident_response.db"
 
-    AI_PROVIDER: str = "mock"  # "openai" or "mock"
+    AI_PROVIDER: str = "mock"  # "openai", "gemini", or "mock"
     OPENAI_API_KEY: str = ""
     OPENAI_MODEL: str = "gpt-4o-mini"
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-2.5-flash"
     LLM_TEMPERATURE: float = 0.0
 
     CORRELATION_WINDOW_MINUTES: int = 15

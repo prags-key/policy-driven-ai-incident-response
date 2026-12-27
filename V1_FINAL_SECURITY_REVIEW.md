@@ -1,8 +1,8 @@
-# V1.0.0 Final Security and Documentation Review
+# V1.0.1 Final Security and Documentation Review
 
 **Project:** A Policy-Driven AI Framework for Autonomous Incident Response in Cloud-Native Systems  
 **Repository:** `https://github.com/prags-key/policy-driven-ai-incident-response`  
-**Review Scope:** Working tree after `v1.0.0` (`22c61cc`), pre-commit security & documentation corrections (awaiting review; not committed or pushed).  
+**Security-Hardening Release Commit:** `4c9977479cb55bc48dc7e1cad369b71b00c1bdeb` (`4c99774`, committed and pushed to `main`; tagged `v1.0.1`; historical `v1.0.0` remains untouched at `22c61cc`)  
 
 ---
 
@@ -73,4 +73,4 @@
 
 **READY WITH DISCLOSED LIMITATIONS**
 
-All security hardening checks (production secret enforcement, demo-user isolation, clean dependency install, 28/28 backend tests, 2/2 frontend tests, production build, and Docker Compose validation) passed. Changes are left uncommitted in the working tree awaiting your review.
+All security hardening checks (production secret enforcement, demo-user isolation, clean dependency install, 28/28 backend tests, 2/2 frontend tests, production build, and Docker Compose validation) passed at commit `4c99774` (`v1.0.1`).

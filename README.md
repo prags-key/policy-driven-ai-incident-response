@@ -2,7 +2,6 @@
 
 An end-to-end, full-stack AIOps platform for cloud-native systems that combines **evidence-grounded LLM diagnosis** with **deterministic policy governance**, **human-in-the-loop approvals**, **window-based recovery verification**, **automatic rollback**, and **SHA-256 hash-chained audit logging**.
 
----
 
 ## Core Architecture & Safety Principles
 
@@ -14,7 +13,6 @@ An end-to-end, full-stack AIOps platform for cloud-native systems that combines 
 
 $$\eta_k = \text{SHA256}(\eta_{k-1} \parallel \text{canonical\_json}(r_k))$$
 
----
 
 ## End-to-End Incident Workflow
 
@@ -42,7 +40,7 @@ POLICY ENGINE EVALUATION (Risk formula ρ(a) + Hard Constraints + L0–L4 Autono
                                                               └── FAIL ──► AUTOMATIC ROLLBACK ──► ESCALATED
 ```
 
----
+
 
 ## Policy Risk Formula & Governance Rules
 
@@ -69,7 +67,7 @@ $$\rho(a) = w_1 \cdot r_{\text{type}}(a) + w_2 \cdot \frac{\beta(a)}{n(\text{svc
 - **L3 — GOVERNED AUTONOMY (Default):** Low-risk `AUTO` actions execute with verification; others require approval.
 - **L4 — EXTENDED AUTONOMY:** Raised approval threshold (`0.55`) for high-trust services.
 
----
+
 
 ## Registered Remediation Catalogue (Simulated Adapter)
 
@@ -81,7 +79,7 @@ $$\rho(a) = w_1 \cdot r_{\text{type}}(a) + w_2 \cdot \frac{\beta(a)}{n(\text{svc
 6. `rollback_release` — Release version rollback (`base_risk: 0.65`)
 7. `change_db_config` — DB connection pool tuning (`base_risk: 0.72`, `SRE-LEAD`/`ADMIN` only)
 
----
+
 
 ## Implemented Fault Scenarios (Evaluation & Simulation)
 
@@ -94,7 +92,7 @@ $$\rho(a) = w_1 \cdot r_{\text{type}}(a) + w_2 \cdot \frac{\beta(a)}{n(\text{svc
 7. **Database Misconfiguration** (`change_db_config` -> `DENY` for `AUTO` role / `HUMAN` for `SRE-LEAD`)
 8. **Adversarial Unsafe Suggestion** (Prompt-injection in logs treated strictly as untrusted data; destructive commands rejected)
 
----
+
 
 ## Tech Stack
 
@@ -102,7 +100,7 @@ $$\rho(a) = w_1 \cdot r_{\text{type}}(a) + w_2 \cdot \frac{\beta(a)}{n(\text{svc
 - **Backend:** Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2.0, SQLite (18 relational tables), JWT + Bcrypt RBAC
 - **AI / RAG:** OpenAI Chat Completions (`temperature=0.0`, JSON mode) + offline deterministic mock analyzer, TF-hashed cosine similarity runbook retrieval
 
----
+
 
 ## Local Setup & Running on Localhost
 
@@ -132,7 +130,7 @@ OPENAI_MODEL=gpt-4o-mini
 LLM_TEMPERATURE=0.0
 ```
 
----
+
 
 ## Demo Login Credentials
 
@@ -144,7 +142,7 @@ LLM_TEMPERATURE=0.0
 | `VIEWER` | `viewer` | `Viewer@123` | Read-only access to dashboards, incidents, and audit logs |
 | `AUTO` | `auto_bot` | `AutoBot@123` | Internal automation identity |
 
----
+
 
 ## Automated Tests
 

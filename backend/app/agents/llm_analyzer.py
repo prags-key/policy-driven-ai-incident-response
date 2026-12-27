@@ -1,10 +1,12 @@
 import json
+import time
 from typing import Any, Dict, List, Optional, Tuple
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.audit import append_audit_record
 from app.config import get_settings
+from app.integrations.metrics_exporter import LLM_ANALYSIS_DURATION
 from app.models import AnalysisResult, CandidateAction, Incident, RemediationAction
 from app.schemas import CandidateActionOutput, LLMDiagnosisOutput
 
@@ -366,6 +368,7 @@ def analyze_incident(
     parsed: Optional[LLMDiagnosisOutput] = None
     validation_errors: List[str] = []
     raw_resp: Dict[str, Any] = {}
+    t_start = time.perf_counter()
 
     for attempt in range(2):
         try:
@@ -393,6 +396,7 @@ def analyze_incident(
         except (ValidationError, json.JSONDecodeError, Exception) as exc:
             validation_errors = [str(exc)]
 
+    LLM_ANALYSIS_DURATION.labels(provider=provider).observe(time.perf_counter() - t_start)
     groundedness_passed = parsed is not None
     if parsed is None:
         # Escalation fallback when repeated validation fails

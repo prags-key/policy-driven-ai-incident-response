@@ -13,6 +13,13 @@ class Settings(BaseSettings):
     APP_NAME: str = "Policy-Driven AI Incident Response"
     APP_ENV: str = "development"
     DEBUG: bool = True
+    LOG_LEVEL: str = "INFO"
+
+    # Observability & Monitoring
+    PROMETHEUS_URL: str = ""
+    ELASTICSEARCH_URL: str = ""
+    ELASTICSEARCH_INDEX: str = "logs-*"
+    MONITORING_MODE: str = "auto"  # "auto", "live", or "simulated"
 
     SECRET_KEY: str = "dev-secret-key-change-in-production"
     DECISION_TOKEN_SECRET: str = "dev-decision-token-secret-change-in-production"

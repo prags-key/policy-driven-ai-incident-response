@@ -5,6 +5,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.audit import append_audit_record
+from app.integrations.metrics_exporter import REMEDIATION_EXECUTION_COUNT
 from app.models import ExecutionRecord, Incident, RemediationAction, Service, ServiceMetric
 from app.security import verify_and_consume_decision_token
 
@@ -189,6 +190,7 @@ def execute_governed_action(
         output=output,
     )
     db.add(exec_rec)
+    REMEDIATION_EXECUTION_COUNT.labels(action_id=action.id, mode="simulated").inc()
     db.commit()
     db.refresh(exec_rec)
 

@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.audit import append_audit_record
 from app.config import get_settings
+from app.integrations.metrics_exporter import ROLLBACK_COUNT, VERIFICATION_OUTCOME_COUNT
 from app.integrations.observability import PrometheusCollector
 from app.models import (
     ExecutionRecord,
@@ -71,19 +72,36 @@ def verify_and_maybe_rollback(
             all_passed = False
         else:
             measured = collector.sample_service_metrics(db, incident.service_name)
-            within = (
-                measured["cpu_percent"] <= float(expected_targets.get("cpu_percent_max", 80.0))
-                and measured["memory_percent"] <= float(expected_targets.get("memory_percent_max", 80.0))
-                and measured["disk_percent"] <= float(expected_targets.get("disk_percent_max", 85.0))
-                and measured["p95_latency_ms"] <= float(expected_targets.get("p95_latency_ms_max", 350.0))
-                and measured["error_rate"] <= float(expected_targets.get("error_rate_max", 0.03))
-                and measured["availability"] >= float(expected_targets.get("availability_min", 0.99))
-            )
+            vals = [
+                measured["cpu_percent"],
+                measured["memory_percent"],
+                measured["disk_percent"],
+                measured["p95_latency_ms"],
+                measured["error_rate"],
+                measured["availability"],
+            ]
+            if any(v is None for v in vals):
+                within = False
+            else:
+                within = (
+                    measured["cpu_percent"] <= float(expected_targets.get("cpu_percent_max", 80.0))
+                    and measured["memory_percent"] <= float(expected_targets.get("memory_percent_max", 80.0))
+                    and measured["disk_percent"] <= float(expected_targets.get("disk_percent_max", 85.0))
+                    and measured["p95_latency_ms"] <= float(expected_targets.get("p95_latency_ms_max", 350.0))
+                    and measured["error_rate"] <= float(expected_targets.get("error_rate_max", 0.03))
+                    and measured["availability"] >= float(expected_targets.get("availability_min", 0.99))
+                )
             if not within:
                 all_passed = False
             sample = {
                 "sample_index": i + 1,
-                **measured,
+                "collection_status": measured["collection_status"],
+                "cpu_percent": measured["cpu_percent"],
+                "memory_percent": measured["memory_percent"],
+                "disk_percent": measured["disk_percent"],
+                "p95_latency_ms": measured["p95_latency_ms"],
+                "error_rate": measured["error_rate"],
+                "availability": measured["availability"],
                 "within_tolerance": within,
             }
         samples.append(sample)
@@ -126,6 +144,7 @@ def verify_and_maybe_rollback(
     )
 
     rollback_rec = None
+    VERIFICATION_OUTCOME_COUNT.labels(outcome="PASSED" if all_passed else "FAILED").inc()
     if all_passed:
         incident.status = "RESOLVED"
         incident.resolved_at = now
@@ -166,6 +185,7 @@ def verify_and_maybe_rollback(
             reason="Verification failed; restored prior simulated state and escalated incident.",
         )
         db.add(rollback_rec)
+        ROLLBACK_COUNT.labels(action_id=execution.action_id).inc()
         incident.status = "ROLLED_BACK"
         db.commit()
 

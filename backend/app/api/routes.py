@@ -10,6 +10,8 @@ from app.agents.runbook_rag import retrieve_relevant_runbooks
 from app.audit import append_audit_record, verify_audit_chain
 from app.config import get_settings
 from app.database import get_db
+from app.integrations.metrics_exporter import render_prometheus_metrics
+from app.integrations.observability import ELKLogCollector, PrometheusCollector
 from app.models import (
     Alert,
     AnalysisResult,
@@ -835,7 +837,25 @@ def update_service_autonomy(
     return {"service": service_name, "autonomy_level": svc.autonomy_level}
 
 
-@router.get("/metrics", tags=["Metrics"])
+@router.get("/metrics", tags=["Metrics"], include_in_schema=True)
+def prometheus_scrape_metrics():
+    payload, content_type = render_prometheus_metrics()
+    return Response(content=payload, media_type=content_type)
+
+
+@router.get("/monitoring/status", tags=["Metrics"])
+def get_monitoring_status(current_user: User = Depends(get_current_user)):
+    settings = get_settings()
+    prom = PrometheusCollector().check_connectivity()
+    elk = ELKLogCollector().check_connectivity()
+    return {
+        "monitoring_mode": settings.MONITORING_MODE,
+        "prometheus": prom,
+        "elasticsearch": elk,
+    }
+
+
+@router.get("/monitoring/metrics", tags=["Metrics"])
 def get_system_metrics(
     service: Optional[str] = None,
     db: Session = Depends(get_db),
@@ -966,9 +986,12 @@ def get_evaluation_metrics(
 
 @router.get("/evaluation/export", tags=["Evaluation"])
 def export_evaluation(
+    format: str = Query(default="csv", pattern="^(csv|json)$"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if format == "json":
+        return compute_evaluation_metrics(db)
     csv_data = export_evaluation_csv(db)
     return Response(
         content=csv_data,

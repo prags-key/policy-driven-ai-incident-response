@@ -44,6 +44,11 @@ export const OverviewPage: React.FC = () => {
     queryFn: async () => (await api.get('/services')).data,
   });
 
+  const { data: monitoring } = useQuery({
+    queryKey: ['monitoring-status'],
+    queryFn: async () => (await api.get('/monitoring/status')).data,
+  });
+
   const kpis = overview?.kpis || {};
 
   const cards = [
@@ -72,6 +77,20 @@ export const OverviewPage: React.FC = () => {
             Simulate Fault Scenario
           </Link>
         )}
+      </div>
+
+      {/* Observability Connectivity Banner */}
+      <div className="flex flex-wrap items-center gap-3 bg-[#0b1220] border border-slate-800/80 rounded-xl px-4 py-3 text-xs">
+        <span className="text-slate-400 font-semibold">Observability:</span>
+        <span className={`px-2.5 py-1 rounded-full font-mono ${monitoring?.prometheus?.status === 'LIVE' ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-300'}`}>
+          Prometheus: {monitoring?.prometheus?.status || 'SIMULATED'}
+        </span>
+        <span className={`px-2.5 py-1 rounded-full font-mono ${monitoring?.elasticsearch?.status === 'LIVE' ? 'bg-emerald-500/15 text-emerald-400' : 'bg-slate-800 text-slate-300'}`}>
+          Elasticsearch: {monitoring?.elasticsearch?.status || 'UNAVAILABLE'}
+        </span>
+        <span className="px-2.5 py-1 rounded-full font-mono bg-blue-500/15 text-blue-300">
+          Mode: {(monitoring?.monitoring_mode || 'auto').toUpperCase()}
+        </span>
       </div>
 
       {/* KPI Grid */}

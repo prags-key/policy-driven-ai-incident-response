@@ -71,12 +71,30 @@ export const EvaluationPage: React.FC = () => {
           <h1 className="text-2xl font-bold text-white">Fault Injection & Evaluation</h1>
           <p className="text-sm text-slate-400">Simulate all 8 research scenarios & compare baselines (unguarded LLM runs in isolated non-executing mode)</p>
         </div>
-        <button
-          onClick={handleExportCsv}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-medium"
-        >
-          <Download className="w-4 h-4" /> Export CSV
-        </button>
+        <div className="flex gap-2">
+          <button
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-medium"
+          >
+            <Download className="w-4 h-4" /> Export CSV
+          </button>
+          <button
+            onClick={async () => {
+              const resp = await api.get('/evaluation/export?format=json');
+              const blob = new Blob([JSON.stringify(resp.data, null, 2)], { type: 'application/json' });
+              const url = window.URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.setAttribute('download', 'incident_evaluation_report.json');
+              document.body.appendChild(link);
+              link.click();
+              link.remove();
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-sm font-medium"
+          >
+            <Download className="w-4 h-4" /> Export JSON
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

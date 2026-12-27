@@ -1,3 +1,4 @@
+import time
 from typing import Any, Dict, Optional
 from sqlalchemy.orm import Session
 
@@ -6,6 +7,7 @@ from app.agents.llm_analyzer import analyze_incident
 from app.agents.runbook_rag import retrieve_relevant_runbooks
 from app.audit import append_audit_record
 from app.config import get_settings
+from app.integrations.metrics_exporter import INCIDENT_COUNT, INCIDENT_PROCESSING_DURATION
 from app.models import Incident, Service
 from app.policy import evaluate_policy
 from app.remediation import execute_governed_action
@@ -24,6 +26,8 @@ def run_incident_pipeline(
     simulate_verification_failure: bool = False,
 ) -> Dict[str, Any]:
     settings = get_settings()
+    t_start = time.perf_counter()
+    INCIDENT_COUNT.labels(service=incident.service_name, severity=incident.severity).inc()
 
     # Stage 1: Evidence Collection
     bundle = collect_evidence_bundle(db, incident, scenario_key=scenario_key, raw_log_lines=raw_log_lines)
@@ -163,6 +167,7 @@ def run_incident_pipeline(
         simulate_failure=simulate_verification_failure,
         fast_mode=True,
     )
+    INCIDENT_PROCESSING_DURATION.labels(service=incident.service_name).observe(time.perf_counter() - t_start)
     return {
         "incident_status": ver_res["incident_status"],
         "analysis_id": analysis.id,

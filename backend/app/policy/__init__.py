@@ -4,6 +4,7 @@ from typing import Any, Dict, Optional
 from sqlalchemy.orm import Session
 
 from app.audit import append_audit_record
+from app.integrations.metrics_exporter import POLICY_DECISION_COUNT
 from app.models import Policy, PolicyVersion, RemediationAction, Service
 
 
@@ -92,13 +93,18 @@ def evaluate_policy(
     base_risk = float(
         (rule_cfg or {}).get("base_risk", action_meta.base_risk if action_meta else 0.8)
     )
-    risk_score = round(
-        w1 * base_risk
-        + w2 * (blast_radius / instance_count)
-        + w3 * (1.0 - max(0.0, min(1.0, confidence)))
-        + w4 * criticality,
-        4,
-    )
+    base_risk_term = round(w1 * base_risk, 4)
+    blast_radius_term = round(w2 * (blast_radius / instance_count), 4)
+    confidence_term = round(w3 * (1.0 - max(0.0, min(1.0, confidence))), 4)
+    criticality_term = round(w4 * criticality, 4)
+    risk_score = round(base_risk_term + blast_radius_term + confidence_term + criticality_term, 4)
+    risk_components = {
+        "base_risk_term": base_risk_term,
+        "blast_radius_term": blast_radius_term,
+        "confidence_term": confidence_term,
+        "criticality_term": criticality_term,
+        "weights": {"w1": w1, "w2": w2, "w3": w3, "w4": w4},
+    }
 
     # Hard Constraint 1: Action must be registered and in allow-list
     if not action_meta or not action_meta.is_enabled or not rule_cfg or not rule_cfg.get("allowed", False):
@@ -210,6 +216,7 @@ def evaluate_policy(
     result = {
         "decision": decision,
         "risk_score": risk_score,
+        "risk_components": risk_components,
         "blast_radius": blast_radius,
         "max_blast_radius": max_blast,
         "allow_list_passed": True,
@@ -219,6 +226,7 @@ def evaluate_policy(
         "policy_version": version,
         "autonomy_level": autonomy_level,
     }
+    POLICY_DECISION_COUNT.labels(decision=decision, autonomy_level=autonomy_level).inc()
     append_audit_record(
         db,
         stage="POLICY",

@@ -402,3 +402,41 @@ def test_audit_db_append_only_triggers():
         db.rollback()
     finally:
         db.close()
+
+
+def test_prometheus_metrics_and_observability_states(client: TestClient):
+    # /metrics exposes Prometheus text exposition format
+    m_resp = client.get("/metrics")
+    assert m_resp.status_code == 200
+    assert "aegis_http_requests_total" in m_resp.text
+    assert "aegis_incidents_total" in m_resp.text
+
+    lead_tok = get_token(client, "sre_lead", "SreLead@123")
+    headers = {"Authorization": f"Bearer {lead_tok}"}
+
+    # /monitoring/status reports Prometheus and ELK connectivity honestly
+    st = client.get("/monitoring/status", headers=headers)
+    assert st.status_code == 200
+    assert st.json()["prometheus"]["status"] in ("LIVE", "UNAVAILABLE")
+    assert st.json()["elasticsearch"]["status"] in ("LIVE", "UNAVAILABLE")
+
+    # Missing Prometheus in live mode must return UNAVAILABLE, never fabricated LIVE data
+    from app.integrations.observability import ELKLogCollector, PrometheusCollector
+    db = SessionLocal()
+    try:
+        prom_live_missing = PrometheusCollector(base_url="", mode="live")
+        res = prom_live_missing.collect_structured_metrics(db, "checkout-api")
+        assert res["collection_status"] == "UNAVAILABLE"
+        assert res["metrics"]["cpu_percent"]["status"] == "UNAVAILABLE"
+        assert res["metrics"]["cpu_percent"]["value"] is None
+
+        elk_unconfigured = ELKLogCollector(base_url="")
+        elk_res = elk_unconfigured.fetch_recent_logs("checkout-api")
+        assert elk_res["status"] == "UNAVAILABLE"
+    finally:
+        db.close()
+
+    # Evaluation JSON export works
+    exp = client.get("/evaluation/export?format=json", headers=headers)
+    assert exp.status_code == 200
+    assert "metrics" in exp.json()

@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.integrations.observability import ELKLogCollector, PrometheusCollector
 from app.models import EvidenceRecord, Incident, IncidentHistory, Service, ServiceMetric
 from app.audit import append_audit_record
 
@@ -246,7 +247,10 @@ def collect_evidence_bundle(
     db.flush()
 
     topology = get_topology_neighbors(db, incident.service_name, hop_limit)
+    elk = ELKLogCollector()
+    log_source = "SIMULATED"
     if raw_log_lines:
+        log_source = "USER_PROVIDED"
         raw_logs = []
         for line in raw_log_lines:
             clean = line.strip()
@@ -254,10 +258,24 @@ def collect_evidence_bundle(
                 continue
             lvl = "ERROR" if any(k in clean.upper() for k in ("ERROR", "FATAL", "CRITICAL", "EXCEPTION")) else ("WARN" if "WARN" in clean.upper() else "INFO")
             raw_logs.append({"level": lvl, "message": clean})
+    elif elk.is_configured():
+        elk_res = elk.fetch_recent_logs(incident.service_name, minutes=window_minutes, severity=None)
+        if elk_res["status"] == "LIVE" and elk_res["logs"]:
+            log_source = "LIVE"
+            raw_logs = elk_res["logs"]
+        else:
+            log_source = "SIMULATED_FALLBACK"
+            raw_logs = _generate_mock_logs_for_incident(incident, scenario_key=scenario_key)
     else:
         raw_logs = _generate_mock_logs_for_incident(incident, scenario_key=scenario_key)
     processed_logs = process_logs(raw_logs)
+
+    prom = PrometheusCollector()
+    prom_structured = prom.collect_structured_metrics(db, incident.service_name)
     metrics_summary = _compute_metric_summary(db, incident.service_name, window_minutes, scenario_key=scenario_key)
+    metrics_summary["collection_status"] = prom_structured["collection_status"]
+    metrics_summary["envelopes"] = prom_structured["metrics"]
+    evidence_completeness = "PARTIAL" if prom_structured["collection_status"] in ("UNAVAILABLE", "PARTIAL_LIVE") else "COMPLETE"
 
     svc = db.query(Service).filter(Service.name == incident.service_name).first()
     health_status = svc.health_status if svc else "DEGRADED"
@@ -326,6 +344,9 @@ def collect_evidence_bundle(
         "component": incident.component,
         "correlation_window_minutes": window_minutes,
         "topology_hop_limit": hop_limit,
+        "log_source": log_source,
+        "metric_collection_status": prom_structured["collection_status"],
+        "evidence_completeness": evidence_completeness,
         "topology": topology,
         "evidence_items": evidence_items,
         "metrics": metrics_summary,

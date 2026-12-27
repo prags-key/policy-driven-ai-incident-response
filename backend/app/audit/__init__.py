@@ -4,6 +4,7 @@ import threading
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -38,6 +39,11 @@ def append_audit_record(
 ) -> AuditLog:
     settings = get_settings()
     with _AUDIT_WRITE_LOCK:
+        if settings.DATABASE_URL.startswith("sqlite"):
+            try:
+                db.execute(text("BEGIN IMMEDIATE"))
+            except Exception:
+                pass
         last_record = db.query(AuditLog).order_by(AuditLog.id.desc()).first()
         prev_hash = last_record.hash if last_record else settings.AUDIT_GENESIS_HASH
 

@@ -17,6 +17,16 @@ from app.models import (
 )
 
 
+def _verify_restored_state(service: Service | None, prior: Dict[str, Any]) -> bool:
+    if not service or not prior:
+        return False
+    return (
+        service.health_status == prior.get("health_status", "DEGRADED")
+        and service.instance_count == int(prior.get("instance_count", service.instance_count))
+        and service.simulated_state == prior.get("simulated_state", {})
+    )
+
+
 def verify_and_maybe_rollback(
     db: Session,
     *,
@@ -196,11 +206,7 @@ def verify_and_maybe_rollback(
             service.instance_count = int(prior.get("instance_count", service.instance_count))
             service.simulated_state = dict(prior.get("simulated_state", {}))
             db.flush()
-            restoration_verified = (
-                service.health_status == prior.get("health_status", "DEGRADED")
-                and service.instance_count == int(prior.get("instance_count", service.instance_count))
-                and service.simulated_state == prior.get("simulated_state", {})
-            )
+            restoration_verified = _verify_restored_state(service, prior)
 
         inverse = action.inverse_action if action else f"revert_{execution.action_id}"
         rollback_rec = RollbackRecord(
@@ -219,7 +225,7 @@ def verify_and_maybe_rollback(
         )
         db.add(rollback_rec)
         ROLLBACK_COUNT.labels(action_id=execution.action_id).inc()
-        incident.status = "ROLLED_BACK"
+        incident.status = "ROLLED_BACK" if restoration_verified else "ESCALATED"
         db.commit()
 
         append_audit_record(
@@ -230,17 +236,28 @@ def verify_and_maybe_rollback(
             payload={
                 "rollback_id": rollback_rec.id,
                 "inverse_action": inverse,
-                "restoration_verified": True,
+                "status": rollback_rec.status,
+                "restoration_verified": restoration_verified,
+                "reason": rollback_rec.reason,
+                "verification_summary": ver_rec.summary,
             },
             prior_state=prior,
-            decision="ROLLED_BACK",
+            decision="ROLLED_BACK" if restoration_verified else "ROLLBACK_FAILED",
         )
         append_audit_record(
             db,
             stage="ESCALATION",
             actor=actor,
             incident_id=incident.id,
-            payload={"reason": "Remediation rolled back after failed verification; human intervention required."},
+            payload={
+                "reason": (
+                    "Remediation rolled back after failed verification; human intervention required."
+                    if restoration_verified
+                    else "Rollback restoration verification FAILED; escalated for immediate human intervention."
+                ),
+                "verification_summary": ver_rec.summary,
+                "rollback_status": rollback_rec.status,
+            },
             decision="ESCALATED",
         )
 

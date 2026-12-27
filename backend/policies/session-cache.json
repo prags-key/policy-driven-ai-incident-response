@@ -89,7 +89,7 @@
     "rollback_release": {
       "allowed": true,
       "base_risk": 0.65,
-      "max_blast_radius": 4,
+      "max_blast_radius": 8,
       "permitted_roles": [
         "AUTO",
         "SRE",

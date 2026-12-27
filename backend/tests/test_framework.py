@@ -597,6 +597,20 @@ def test_service_health_layers_and_ab_comparison(client: TestClient):
     assert modes["C_governed_autonomous"]["resolved_count"] >= 8
     assert modes["C_governed_autonomous"]["risk_score_stats"]["count"] >= 1
     assert modes["C_governed_autonomous"]["human_escalation_rate"]["denominator"] == 16
+    assert modes["A_observe_only"]["unsafe_action_rate"]["rate"] is None
+    assert modes["B_recommend_only"]["unsafe_action_rate"]["rate"] is None
+    assert modes["C_governed_autonomous"]["unsafe_action_rate"]["rate"] == 0.0
+    assert modes["C_governed_autonomous"]["unsafe_action_rate"]["unsafe_recommendations"] >= 2
+
+    from app.models import ExperimentTrial
+    db_chk = SessionLocal()
+    try:
+        trl = db_chk.query(ExperimentTrial).filter(ExperimentTrial.experiment_id == body["experiment_id"]).first()
+        assert trl is not None
+        assert "simulated_state" in trl.initial_state
+        assert "policy_version" in trl.initial_state
+    finally:
+        db_chk.close()
     exps = client.get("/evaluation/experiments", headers=headers)
     assert exps.status_code == 200 and len(exps.json()) >= 1
 
@@ -752,3 +766,147 @@ def test_direct_api_remediation_attacks_and_missing_evidence_recall(client: Test
             db.commit()
     finally:
         db.close()
+
+
+def test_rollback_mismatch_paths_and_token_security(client: TestClient, monkeypatch):
+    from datetime import timedelta
+    from app.models import ExecutionRecord, RollbackRecord, Service
+    from app.services.evaluation_service import compute_evaluation_metrics
+    from app.verification import verify_and_maybe_rollback
+
+    lead_tok = get_token(client, "sre_lead", "SreLead@123")
+    headers = {"Authorization": f"Bearer {lead_tok}"}
+
+    # 1. Token security: expired, wrong-action, wrong-incident, replayed
+    exec_before = SessionLocal().query(ExecutionRecord).count()
+
+    expired_tok = create_decision_token(
+        incident_id="INC-0001",
+        action_id="restart_process",
+        params={"instance": "checkout-api-1"},
+        policy_version="v1.0",
+        decision="AUTO",
+        actor="AUTO",
+        ttl_seconds=-10,
+    )
+    assert client.post(
+        "/remediation/restart_process/execute",
+        headers=headers,
+        json={"incident_id": "INC-0001", "decision_token": expired_tok["token"]},
+    ).status_code == 403
+
+    valid_tok = create_decision_token(
+        incident_id="INC-0001",
+        action_id="restart_process",
+        params={"instance": "checkout-api-1"},
+        policy_version="v1.0",
+        decision="AUTO",
+        actor="AUTO",
+    )
+    # Wrong action
+    assert client.post(
+        "/remediation/scale_out/execute",
+        headers=headers,
+        json={"incident_id": "INC-0001", "decision_token": valid_tok["token"]},
+    ).status_code == 403
+    # Wrong incident
+    assert client.post(
+        "/remediation/restart_process/execute",
+        headers=headers,
+        json={"incident_id": "INC-9999", "decision_token": valid_tok["token"]},
+    ).status_code == 403
+
+    # Replay check
+    verify_and_consume_decision_token(valid_tok["token"], "INC-0001", "restart_process", consume=True)
+    assert client.post(
+        "/remediation/restart_process/execute",
+        headers=headers,
+        json={"incident_id": "INC-0001", "decision_token": valid_tok["token"]},
+    ).status_code == 409
+
+    db = SessionLocal()
+    try:
+        assert db.query(ExecutionRecord).count() == exec_before
+
+        # 2. Rollback mismatch paths: health_status, instance_count, simulated_state
+        from app.verification import _verify_restored_state
+        svc = db.query(Service).filter(Service.name == "session-cache").first()
+        orig_health, orig_inst, orig_state = svc.health_status, svc.instance_count, dict(svc.simulated_state or {})
+
+        base_prior = {
+            "health_status": svc.health_status,
+            "instance_count": svc.instance_count,
+            "simulated_state": dict(svc.simulated_state or {}),
+        }
+        assert _verify_restored_state(svc, base_prior) is True
+        assert _verify_restored_state(svc, {**base_prior, "health_status": "DOWN"}) is False
+        assert _verify_restored_state(svc, {**base_prior, "instance_count": 99}) is False
+        assert _verify_restored_state(svc, {**base_prior, "simulated_state": {"tampered": True}}) is False
+        assert _verify_restored_state(None, base_prior) is False
+
+        # End-to-end failed restoration persists status=FAILED and restoration_verified=False
+        inc = Incident(
+            id="INC-RB-MIS-E2E",
+            alert_name="HighCPUSaturation",
+            service_name="session-cache",
+            component="redis-primary",
+            severity="HIGH",
+            status="REMEDIATING",
+            description="rollback mismatch e2e",
+        )
+        db.add(inc)
+        db.flush()
+        ex = ExecutionRecord(
+            incident_id=inc.id,
+            action_id="scale_out",
+            params={"replicas": 1},
+            actor="AUTO",
+            policy_decision="AUTO",
+            token_jti="jti-rb-mis-e2e",
+            prior_state=base_prior,
+            post_state={},
+            status="SUCCESS",
+            output={},
+        )
+        db.add(ex)
+        db.commit()
+
+        monkeypatch.setattr("app.verification._verify_restored_state", lambda s, p: False)
+        res = verify_and_maybe_rollback(db, incident=inc, execution=ex, simulate_failure=True, fast_mode=True)
+        monkeypatch.undo()
+
+        rb = res["rollback"]
+        assert rb is not None
+        assert rb.restoration_verified is False
+        assert rb.status == "FAILED"
+        assert res["incident_status"] == "ESCALATED"
+
+        rb_audit = (
+            db.query(AuditLog)
+            .filter(AuditLog.incident_id == inc.id, AuditLog.stage == "ROLLBACK")
+            .order_by(AuditLog.id.desc())
+            .first()
+        )
+        assert rb_audit is not None
+        assert rb_audit.decision == "ROLLBACK_FAILED"
+        assert rb_audit.payload["restoration_verified"] is False
+        assert rb_audit.payload["status"] == "FAILED"
+        assert "reason" in rb_audit.payload and "verification_summary" in rb_audit.payload
+
+        m = compute_evaluation_metrics(db)
+        assert m["metrics"]["rollback_success_rate"] < 1.0
+
+        svc.health_status, svc.instance_count, svc.simulated_state = orig_health, orig_inst, orig_state
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_readiness_endpoint(client: TestClient):
+    r = client.get("/ready")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "ready"
+    assert body["services"] >= 5
+    assert body["policies"] >= 5
+    assert body["runbooks"] >= 7

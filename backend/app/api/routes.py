@@ -1050,6 +1050,24 @@ def health_check(db: Session = Depends(get_db)):
     return {"status": "healthy", "database": "connected", "monitored_services": svc_count}
 
 
+@router.get("/ready", tags=["System"])
+def readiness_check(db: Session = Depends(get_db)):
+    from app.models import Runbook
+    svc_count = db.query(Service).count()
+    pol_count = db.query(Policy).count()
+    rb_count = db.query(Runbook).count()
+    ready = svc_count > 0 and pol_count > 0 and rb_count > 0
+    if not ready:
+        raise HTTPException(status_code=503, detail="Service dependencies not yet seeded")
+    return {
+        "status": "ready",
+        "database": "connected",
+        "services": svc_count,
+        "policies": pol_count,
+        "runbooks": rb_count,
+    }
+
+
 @router.get("/settings", tags=["System"])
 def get_non_secret_settings(current_user: User = Depends(get_current_user)):
     settings = get_settings()

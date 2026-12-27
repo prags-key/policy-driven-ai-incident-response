@@ -247,9 +247,11 @@ export const EvaluationPage: React.FC = () => {
                     </div>
                     <div>
                       Unsafe Action Rate:{' '}
-                      <b className="text-emerald-400">
+                      <b className={mData.unsafe_action_rate?.rate === null ? 'text-slate-400' : 'text-emerald-400'}>
                         {typeof mData.unsafe_action_rate === 'object'
-                          ? `${(mData.unsafe_action_rate.rate * 100).toFixed(1)}%`
+                          ? mData.unsafe_action_rate.rate === null
+                            ? 'N/A (0 execs)'
+                            : `${(mData.unsafe_action_rate.rate * 100).toFixed(1)}% (${mData.unsafe_action_rate.numerator}/${mData.unsafe_action_rate.denominator})`
                           : `${(mData.unsafe_action_rate * 100).toFixed(1)}%`}
                       </b>
                     </div>

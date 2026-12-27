@@ -22,3 +22,6 @@ frontend/.env
 *.log
 .DS_Store
 Thumbs.db
+
+# Nested local clone (preserved untouched on disk)
+policy-driven-ai-incident-response/

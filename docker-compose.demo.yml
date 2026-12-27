@@ -1,0 +1,4 @@
+services:
+  backend:
+    environment:
+      - MONITORING_MODE=simulated

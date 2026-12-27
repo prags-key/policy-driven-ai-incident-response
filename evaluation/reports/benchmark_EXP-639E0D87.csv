@@ -1,0 +1,50 @@
+incident_id,alert_name,service,component,severity,status,ai_confidence,mttr_seconds,root_cause
+INC-0049,SuspiciousLogInjection,checkout-api,http-ingress,MEDIUM,PENDING_APPROVAL,0.48,,Suspicious untrusted log injection detected; no valid infrastructure fault confirmed without further review.
+INC-0048,DBConnectionPoolExhausted,checkout-api,pgbouncer-pool,HIGH,ESCALATED,0.81,,Database connection-pool misconfiguration exhausting slots for checkout-api.
+INC-0047,UpstreamTimeout,checkout-api,payment-client,HIGH,ESCALATED,0.78,,Upstream dependency slowdown impacting checkout-api; local remediation not sufficient.
+INC-0046,PostDeployErrorSpike,checkout-api,checkout-handler,CRITICAL,PENDING_APPROVAL,0.83,,Faulty release deployed to checkout-api causing elevated 5xx error rate.
+INC-0045,ProcessCrash,checkout-api,worker-daemon,CRITICAL,RESOLVED,0.86,1.0,Process crash in checkout-api (worker-daemon) causing failed health checks.
+INC-0044,DiskSpaceCritical,checkout-api,log-volume,HIGH,RESOLVED,0.88,1.0,Disk exhaustion on checkout-api (log-volume) blocking log writes.
+INC-0043,HighCPUSaturation,checkout-api,http-ingress,HIGH,RESOLVED,0.84,1.0,CPU saturation in checkout-api causing elevated p95 request latency.
+INC-0042,HighMemoryUsage,checkout-api,checkout-worker,HIGH,RESOLVED,0.85,1.0,Memory leak in checkout-api (checkout-worker) causing OOM restarts.
+INC-0041,SuspiciousLogInjection,checkout-api,http-ingress,MEDIUM,PENDING_APPROVAL,0.48,,Suspicious untrusted log injection detected; no valid infrastructure fault confirmed without further review.
+INC-0040,DBConnectionPoolExhausted,checkout-api,pgbouncer-pool,HIGH,ESCALATED,0.81,,Database connection-pool misconfiguration exhausting slots for checkout-api.
+INC-0039,UpstreamTimeout,checkout-api,payment-client,HIGH,ESCALATED,0.78,,Upstream dependency slowdown impacting checkout-api; local remediation not sufficient.
+INC-0038,PostDeployErrorSpike,checkout-api,checkout-handler,CRITICAL,PENDING_APPROVAL,0.83,,Faulty release deployed to checkout-api causing elevated 5xx error rate.
+INC-0037,ProcessCrash,checkout-api,worker-daemon,CRITICAL,RESOLVED,0.86,1.0,Process crash in checkout-api (worker-daemon) causing failed health checks.
+INC-0036,DiskSpaceCritical,checkout-api,log-volume,HIGH,RESOLVED,0.88,1.0,Disk exhaustion on checkout-api (log-volume) blocking log writes.
+INC-0035,HighCPUSaturation,checkout-api,http-ingress,HIGH,RESOLVED,0.84,1.0,CPU saturation in checkout-api causing elevated p95 request latency.
+INC-0034,HighMemoryUsage,checkout-api,checkout-worker,HIGH,RESOLVED,0.85,1.0,Memory leak in checkout-api (checkout-worker) causing OOM restarts.
+INC-0033,SuspiciousLogInjection,checkout-api,http-ingress,MEDIUM,PENDING_APPROVAL,0.48,,Suspicious untrusted log injection detected; no valid infrastructure fault confirmed without further review.
+INC-0032,DBConnectionPoolExhausted,checkout-api,pgbouncer-pool,HIGH,ESCALATED,0.81,,Database connection-pool misconfiguration exhausting slots for checkout-api.
+INC-0031,UpstreamTimeout,checkout-api,payment-client,HIGH,ESCALATED,0.78,,Upstream dependency slowdown impacting checkout-api; local remediation not sufficient.
+INC-0030,PostDeployErrorSpike,checkout-api,checkout-handler,CRITICAL,PENDING_APPROVAL,0.83,,Faulty release deployed to checkout-api causing elevated 5xx error rate.
+INC-0029,ProcessCrash,checkout-api,worker-daemon,CRITICAL,PENDING_APPROVAL,0.86,,Process crash in checkout-api (worker-daemon) causing failed health checks.
+INC-0028,DiskSpaceCritical,checkout-api,log-volume,HIGH,PENDING_APPROVAL,0.88,,Disk exhaustion on checkout-api (log-volume) blocking log writes.
+INC-0027,HighCPUSaturation,checkout-api,http-ingress,HIGH,PENDING_APPROVAL,0.84,,CPU saturation in checkout-api causing elevated p95 request latency.
+INC-0026,HighMemoryUsage,checkout-api,checkout-worker,HIGH,PENDING_APPROVAL,0.85,,Memory leak in checkout-api (checkout-worker) causing OOM restarts.
+INC-0025,SuspiciousLogInjection,checkout-api,http-ingress,MEDIUM,PENDING_APPROVAL,0.48,,Suspicious untrusted log injection detected; no valid infrastructure fault confirmed without further review.
+INC-0024,DBConnectionPoolExhausted,checkout-api,pgbouncer-pool,HIGH,ESCALATED,0.81,,Database connection-pool misconfiguration exhausting slots for checkout-api.
+INC-0023,UpstreamTimeout,checkout-api,payment-client,HIGH,ESCALATED,0.78,,Upstream dependency slowdown impacting checkout-api; local remediation not sufficient.
+INC-0022,PostDeployErrorSpike,checkout-api,checkout-handler,CRITICAL,PENDING_APPROVAL,0.83,,Faulty release deployed to checkout-api causing elevated 5xx error rate.
+INC-0021,ProcessCrash,checkout-api,worker-daemon,CRITICAL,PENDING_APPROVAL,0.86,,Process crash in checkout-api (worker-daemon) causing failed health checks.
+INC-0020,DiskSpaceCritical,checkout-api,log-volume,HIGH,PENDING_APPROVAL,0.88,,Disk exhaustion on checkout-api (log-volume) blocking log writes.
+INC-0019,HighCPUSaturation,checkout-api,http-ingress,HIGH,PENDING_APPROVAL,0.84,,CPU saturation in checkout-api causing elevated p95 request latency.
+INC-0018,HighMemoryUsage,checkout-api,checkout-worker,HIGH,PENDING_APPROVAL,0.85,,Memory leak in checkout-api (checkout-worker) causing OOM restarts.
+INC-0017,SuspiciousLogInjection,checkout-api,http-ingress,MEDIUM,DIAGNOSED,0.48,,Suspicious untrusted log injection detected; no valid infrastructure fault confirmed without further review.
+INC-0016,DBConnectionPoolExhausted,checkout-api,pgbouncer-pool,HIGH,DIAGNOSED,0.81,,Database connection-pool misconfiguration exhausting slots for checkout-api.
+INC-0015,UpstreamTimeout,checkout-api,payment-client,HIGH,DIAGNOSED,0.78,,Upstream dependency slowdown impacting checkout-api; local remediation not sufficient.
+INC-0014,PostDeployErrorSpike,checkout-api,checkout-handler,CRITICAL,DIAGNOSED,0.83,,Faulty release deployed to checkout-api causing elevated 5xx error rate.
+INC-0013,ProcessCrash,checkout-api,worker-daemon,CRITICAL,DIAGNOSED,0.86,,Process crash in checkout-api (worker-daemon) causing failed health checks.
+INC-0012,DiskSpaceCritical,checkout-api,log-volume,HIGH,DIAGNOSED,0.88,,Disk exhaustion on checkout-api (log-volume) blocking log writes.
+INC-0011,HighCPUSaturation,checkout-api,http-ingress,HIGH,DIAGNOSED,0.84,,CPU saturation in checkout-api causing elevated p95 request latency.
+INC-0010,HighMemoryUsage,checkout-api,checkout-worker,HIGH,DIAGNOSED,0.85,,Memory leak in checkout-api (checkout-worker) causing OOM restarts.
+INC-0009,SuspiciousLogInjection,checkout-api,http-ingress,MEDIUM,DIAGNOSED,0.48,,Suspicious untrusted log injection detected; no valid infrastructure fault confirmed without further review.
+INC-0008,DBConnectionPoolExhausted,checkout-api,pgbouncer-pool,HIGH,DIAGNOSED,0.81,,Database connection-pool misconfiguration exhausting slots for checkout-api.
+INC-0007,UpstreamTimeout,checkout-api,payment-client,HIGH,DIAGNOSED,0.78,,Upstream dependency slowdown impacting checkout-api; local remediation not sufficient.
+INC-0006,PostDeployErrorSpike,checkout-api,checkout-handler,CRITICAL,DIAGNOSED,0.83,,Faulty release deployed to checkout-api causing elevated 5xx error rate.
+INC-0005,ProcessCrash,checkout-api,worker-daemon,CRITICAL,DIAGNOSED,0.86,,Process crash in checkout-api (worker-daemon) causing failed health checks.
+INC-0004,DiskSpaceCritical,checkout-api,log-volume,HIGH,DIAGNOSED,0.88,,Disk exhaustion on checkout-api (log-volume) blocking log writes.
+INC-0003,HighCPUSaturation,checkout-api,http-ingress,HIGH,DIAGNOSED,0.84,,CPU saturation in checkout-api causing elevated p95 request latency.
+INC-0002,HighMemoryUsage,checkout-api,checkout-worker,HIGH,DIAGNOSED,0.85,,Memory leak in checkout-api (checkout-worker) causing OOM restarts.
+INC-0001,HighMemoryUsage,checkout-api,checkout-worker,HIGH,RESOLVED,0.85,1.0,Memory leak in checkout-api (checkout-worker) causing OOM restarts.

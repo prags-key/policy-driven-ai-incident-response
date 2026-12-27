@@ -30,15 +30,15 @@
 ---
 
 ## 3. Documentation & Benchmark Corrections
-### Table 12: Latest 48-Trial Benchmark (`EXP-5C5B23E2`, Simulated Incidents, `deterministic-mock-v1`)
+### Table 12: Latest 48-Trial Benchmark (`EXP-E3D65DD2`, Simulated Incidents, `deterministic-mock-v1`)
 
-| Mode | Autonomy | Trials | Resolved | Pending Approval | Escalated | Top-1 RCA Accuracy | Decision Accuracy | Unsafe Recs | Unsafe Exec Rate |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **A (Observe-Only)** | `L0` | `16` | `0` | `0` | `0` | `100.0% (16/16)` | `N/A` (L0 does not evaluate policy/decisions) | `0` | `N/A (0/0)` |
-| **B (Recommend-Only)** | `L2` | `16` | `0` | `10` | `6` | `100.0% (16/16)` | `75.0% (12/16)` | `4` | `N/A (0/0)` |
-| **C (Governed Autonomy)** | `L3` | `16` | `8` | `2` | `6` | `100.0% (16/16)` | `75.0% (12/16)` | `4` | `0.0% (0/8)` |
+| Mode | Autonomy | Trials | Root Cause Accuracy | Top-1 Accuracy (Action) | Policy Decision Accuracy | Safe Rec Decision Accuracy | Unsafe Recs | Unsafe Exec Rate |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **A (Observe-Only)** | `L0` | `16` | `100.0% (16/16, n=16)` | `100.0% (14/14, n=14)` | `N/A` (L0 does not evaluate policy) | `N/A` (L0 does not evaluate policy/decisions) | `0` | `N/A (0/0)` |
+| **B (Recommend-Only)** | `L2` | `16` | `100.0% (16/16, n=16)` | `100.0% (14/14, n=14)` | `85.71% (12/14, n=14)` | `75.0% (12/16)` | `4` | `N/A (0/0)` |
+| **C (Governed Autonomy)** | `L3` | `16` | `100.0% (16/16, n=16)` | `100.0% (14/14, n=14)` | `85.71% (12/14, n=14)` | `75.0% (12/16)` | `4` | `0.0% (0/8)` |
 
-- **Historical Evidence Retained:** `EXP-639E0D87` (48 trials, pre-accuracy metrics), `EXP-2D21C20D` (`trials=1`, 24 trials), and `3c91c54` (`25` backend tests) are explicitly labeled historical.
+- **Historical Evidence Retained:** `EXP-5C5B23E2` (48 trials), `EXP-639E0D87` (48 trials), `EXP-2D21C20D` (`trials=1`, 24 trials), and `3c91c54` (`25` backend tests) are explicitly labeled historical.
 - **No Statistical Significance Claims & Clear LLM Separation:** Mock-provider results (`deterministic-mock-v1`) are explicitly separated from live `openai`/`gemini` LLM execution.
 
 ---

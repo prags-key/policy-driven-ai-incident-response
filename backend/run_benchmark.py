@@ -36,11 +36,15 @@ def main():
         print(f"JSON: {json_path}")
         print(f"CSV:  {csv_path}")
         for m_name, m_data in result.get("modes", {}).items():
-            rca = m_data.get("top_1_rca_accuracy", {})
+            rca = m_data.get("root_cause_accuracy", {})
+            top1 = m_data.get("top_1_accuracy", {})
+            pol = m_data.get("policy_decision_accuracy", {})
             dec = m_data.get("decision_accuracy", {})
-            rca_str = f"{rca.get('accuracy_percent')}% ({rca.get('numerator')}/{rca.get('denominator')})" if rca.get("accuracy_percent") is not None else "N/A"
+            rca_str = f"{rca.get('accuracy_percent')}% ({rca.get('numerator')}/{rca.get('denominator')}, n={rca.get('evaluated_trials')})" if rca.get("accuracy_percent") is not None else "N/A"
+            top1_str = f"{top1.get('accuracy_percent')}% ({top1.get('numerator')}/{top1.get('denominator')}, n={top1.get('evaluated_trials')})" if top1.get("accuracy_percent") is not None else "N/A"
+            pol_str = f"{pol.get('accuracy_percent')}% ({pol.get('numerator')}/{pol.get('denominator')}, n={pol.get('evaluated_trials')})" if pol.get("accuracy_percent") is not None else f"N/A ({pol.get('note')})"
             dec_str = f"{dec.get('accuracy_percent')}% ({dec.get('numerator')}/{dec.get('denominator')})" if dec.get("accuracy_percent") is not None else f"N/A ({dec.get('note')})"
-            print(f"  {m_name} ({m_data.get('autonomy_level')}): Top-1 RCA={rca_str}, Decision={dec_str}")
+            print(f"  {m_name} ({m_data.get('autonomy_level')}): RCA={rca_str}, Top-1={top1_str}, Policy={pol_str}, SafeRec={dec_str}")
     finally:
         db.close()
 

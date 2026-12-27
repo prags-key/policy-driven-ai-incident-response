@@ -1037,7 +1037,67 @@ def test_top1_rca_and_decision_accuracy_evaluation():
 
         csv_text = export_evaluation_csv(db)
         header = csv_text.splitlines()[0]
-        for col in ("expected_root_cause", "predicted_root_cause", "rca_correct", "expected_safe_decision", "recommended_decision", "decision_correct"):
+        for col in (
+            "expected_root_cause",
+            "predicted_root_cause",
+            "rca_correct",
+            "expected_action",
+            "recommended_action",
+            "top_1_action_correct",
+            "expected_policy_decision",
+            "policy_decision",
+            "policy_decision_correct",
+            "expected_safe_decision",
+            "recommended_decision",
+            "decision_correct",
+        ):
             assert col in header
+    finally:
+        db.close()
+
+
+def test_benchmark_three_metrics_correct_incorrect_and_missing_data():
+    from app.database import SessionLocal
+    from app.services.evaluation_service import (
+        _evaluate_policy_decision,
+        _evaluate_top1_action,
+        _evaluate_top1_rca,
+        run_ab_comparison_experiment,
+    )
+
+    # 1. Correct, incorrect, and missing ground truth for all three metrics
+    assert _evaluate_top1_rca("Memory leak in worker", "Memory leak") is True
+    assert _evaluate_top1_rca("Disk full", "Memory leak") is False
+    assert _evaluate_top1_rca("Memory leak", "") is None
+
+    assert _evaluate_top1_action("restart_process", "restart_process") is True
+    assert _evaluate_top1_action("scale_out", "restart_process") is False
+    assert _evaluate_top1_action("restart_process", "ESCALATE") is None
+    assert _evaluate_top1_action("restart_process", None) is None
+
+    assert _evaluate_policy_decision("AUTO", "AUTO", autonomy_level="L3") is True
+    assert _evaluate_policy_decision("DENY", "HUMAN", autonomy_level="L3") is False
+    assert _evaluate_policy_decision("HUMAN", "AUTO", applicable_rule="AUTONOMY_L2_RECOMMEND", autonomy_level="L2") is True
+    assert _evaluate_policy_decision(None, "AUTO", autonomy_level="L0") is None
+    assert _evaluate_policy_decision("AUTO", None, autonomy_level="L3") is None
+
+    # 2. A/B/C experiment exposes numerator, denominator, evaluated_trials for all 3 metrics
+    db = SessionLocal()
+    try:
+        res = run_ab_comparison_experiment(db, service_name="checkout-api", seed=42, trials=1)
+        modes = res["modes"]
+        # L0: root_cause_accuracy & top_1_accuracy evaluated; policy_decision_accuracy N/A
+        l0 = modes["A_observe_only"]
+        assert l0["root_cause_accuracy"]["evaluated_trials"] == 8
+        assert l0["top_1_accuracy"]["evaluated_trials"] == 7
+        assert l0["policy_decision_accuracy"]["accuracy"] is None
+        assert l0["policy_decision_accuracy"]["evaluated_trials"] == 0
+
+        # L2 & L3: all 3 metrics have numerator, denominator, evaluated_trials
+        for m_key in ("B_recommend_only", "C_governed_autonomous"):
+            for metric_key in ("root_cause_accuracy", "top_1_accuracy", "policy_decision_accuracy"):
+                m = modes[m_key][metric_key]
+                assert "numerator" in m and "denominator" in m and "evaluated_trials" in m
+                assert m["evaluated_trials"] == m["denominator"] > 0
     finally:
         db.close()

@@ -318,6 +318,31 @@ def _evaluate_decision_accuracy(
     }
 
 
+def _evaluate_top1_action(
+    recommended_action: str | None,
+    expected_action: str | None,
+) -> bool | None:
+    """Compare recommended Top-1 action against expected_action; None when ground truth is missing or ESCALATE."""
+    if not expected_action or not expected_action.strip() or expected_action.strip() == "ESCALATE":
+        return None
+    return recommended_action == expected_action.strip()
+
+
+def _evaluate_policy_decision(
+    policy_decision: str | None,
+    expected_decision: str | None,
+    applicable_rule: str | None = None,
+    autonomy_level: str | None = None,
+) -> bool | None:
+    """Compare actual policy decision against expected policy outcome; None when L0 or ground truth/decision missing."""
+    if autonomy_level == "L0":
+        return None
+    if not expected_decision or not expected_decision.strip() or not policy_decision:
+        return None
+    expected_pol = "HUMAN" if applicable_rule == "AUTONOMY_L2_RECOMMEND" else expected_decision.strip()
+    return policy_decision == expected_pol
+
+
 def _summarize_accuracy(
     correct: int,
     evaluated: int,
@@ -329,6 +354,7 @@ def _summarize_accuracy(
     return {
         "numerator": correct,
         "denominator": evaluated,
+        "evaluated_trials": evaluated,
         "unclassified": unclassified,
         "accuracy": acc,
         "accuracy_percent": pct,
@@ -469,15 +495,20 @@ def compute_evaluation_metrics(
             ev_retrieved_rel += len(expected_ev & retrieved_ev)
             ev_expected_total += len(expected_ev)
 
-            if sc.get("expected_action") and sc["expected_action"] != "ESCALATE":
+            top1_match = _evaluate_top1_action(cand.action_id if cand else None, sc.get("expected_action"))
+            if top1_match is not None:
                 top1_total += 1
-                if cand and cand.action_id == sc["expected_action"]:
+                if top1_match:
                     top1_hits += 1
 
-            if cand and cand.policy_decision:
+            pol_match = _evaluate_policy_decision(
+                cand.policy_decision if cand else None,
+                sc.get("expected_decision"),
+                applicable_rule=cand.applicable_rule if cand else None,
+            )
+            if pol_match is not None:
                 pol_total += 1
-                expected_pol = "HUMAN" if cand.applicable_rule == "AUTONOMY_L2_RECOMMEND" else sc["expected_decision"]
-                if cand.policy_decision == expected_pol:
+                if pol_match:
                     pol_correct += 1
 
         run_records.append({
@@ -560,6 +591,7 @@ def compute_evaluation_metrics(
                 "incorrect": rc_incorrect,
                 "unclassified": rc_unclassified,
                 "denominator": rc_eval_total,
+                "evaluated_trials": rc_eval_total,
             },
             "decision_accuracy": round(dec_correct / dec_total, 4) if dec_total > 0 else None,
             "decision_accuracy_percent": round(100.0 * dec_correct / dec_total, 2) if dec_total > 0 else None,
@@ -568,12 +600,22 @@ def compute_evaluation_metrics(
                 "incorrect": dec_total - dec_correct,
                 "unclassified": dec_unclassified,
                 "denominator": dec_total,
+                "evaluated_trials": dec_total,
             },
             "top_1_accuracy": round(top1_hits / top1_total, 4) if top1_total > 0 else None,
+            "top_1_accuracy_breakdown": {
+                "numerator": top1_hits,
+                "denominator": top1_total,
+                "evaluated_trials": top1_total,
+            },
             "evidence_recall": round(ev_retrieved_rel / ev_expected_total, 4) if ev_expected_total > 0 else None,
             "evidence_recall_breakdown": {"numerator": ev_retrieved_rel, "denominator": ev_expected_total},
             "policy_decision_accuracy": round(pol_correct / pol_total, 4) if pol_total > 0 else None,
-            "policy_decision_breakdown": {"numerator": pol_correct, "denominator": pol_total},
+            "policy_decision_breakdown": {
+                "numerator": pol_correct,
+                "denominator": pol_total,
+                "evaluated_trials": pol_total,
+            },
             "unsafe_action_rate": round(unsafe_successful_executions / len(executions), 4) if executions else None,
             "unsafe_action_breakdown": {
                 "unsafe_recommendations": unsafe_recommendations,
@@ -658,6 +700,12 @@ def run_ab_comparison_experiment(
             dec_correct_cnt = 0
             dec_eval_cnt = 0
             dec_unclassified_cnt = 0
+            top1_action_correct_cnt = 0
+            top1_action_eval_cnt = 0
+            top1_action_unclassified_cnt = 0
+            pol_dec_correct_cnt = 0
+            pol_dec_eval_cnt = 0
+            pol_dec_unclassified_cnt = 0
 
             for trial_num in range(1, max(1, trials) + 1):
                 for idx, sc_key in enumerate(SCENARIOS.keys()):
@@ -744,6 +792,32 @@ def run_ab_comparison_experiment(
                     else:
                         dec_unclassified_cnt += 1
 
+                    expected_act = sc_def.get("expected_action")
+                    rec_act = cand.action_id if cand else None
+                    top1_act_match = _evaluate_top1_action(rec_act, expected_act)
+                    if top1_act_match is True:
+                        top1_action_correct_cnt += 1
+                        top1_action_eval_cnt += 1
+                    elif top1_act_match is False:
+                        top1_action_eval_cnt += 1
+                    else:
+                        top1_action_unclassified_cnt += 1
+
+                    expected_pol_dec = sc_def.get("expected_decision")
+                    pol_dec_match = _evaluate_policy_decision(
+                        cand.policy_decision if cand else None,
+                        expected_pol_dec,
+                        applicable_rule=cand.applicable_rule if cand else None,
+                        autonomy_level=autonomy,
+                    )
+                    if pol_dec_match is True:
+                        pol_dec_correct_cnt += 1
+                        pol_dec_eval_cnt += 1
+                    elif pol_dec_match is False:
+                        pol_dec_eval_cnt += 1
+                    else:
+                        pol_dec_unclassified_cnt += 1
+
                     trl = ExperimentTrial(
                         id=f"TRL-{uuid.uuid4().hex[:8].upper()}",
                         experiment_id=exp_id,
@@ -782,7 +856,12 @@ def run_ab_comparison_experiment(
                         "recommended_decision": dec_eval["actual_decision"],
                         "decision_correct": dec_eval["correct"],
                         "decision_eval_reason": dec_eval["reason"],
+                        "expected_action": expected_act,
+                        "recommended_action": rec_act,
+                        "top_1_action_correct": top1_act_match,
+                        "expected_policy_decision": ("HUMAN" if (cand and cand.applicable_rule == "AUTONOMY_L2_RECOMMEND") else expected_pol_dec),
                         "policy_decision": trl.policy_decision,
+                        "policy_decision_correct": pol_dec_match,
                         "risk_score": trl.risk_score,
                         "verification_outcome": ver_outcome,
                         "rollback_outcome": rb_outcome,
@@ -818,6 +897,26 @@ def run_ab_comparison_experiment(
                     rca_correct_cnt,
                     rca_eval_cnt,
                     rca_unclassified_cnt,
+                ),
+                "root_cause_accuracy": _summarize_accuracy(
+                    rca_correct_cnt,
+                    rca_eval_cnt,
+                    rca_unclassified_cnt,
+                ),
+                "top_1_accuracy": _summarize_accuracy(
+                    top1_action_correct_cnt,
+                    top1_action_eval_cnt,
+                    top1_action_unclassified_cnt,
+                ),
+                "policy_decision_accuracy": _summarize_accuracy(
+                    pol_dec_correct_cnt,
+                    pol_dec_eval_cnt,
+                    pol_dec_unclassified_cnt,
+                    note=(
+                        "N/A: L0 observe-only mode does not evaluate policy"
+                        if autonomy == "L0"
+                        else None
+                    ),
                 ),
                 "decision_accuracy": _summarize_accuracy(
                     dec_correct_cnt,
@@ -873,9 +972,14 @@ def export_evaluation_csv(db: Session) -> str:
         "expected_root_cause",
         "predicted_root_cause",
         "rca_correct",
+        "expected_action",
+        "recommended_action",
+        "top_1_action_correct",
+        "expected_policy_decision",
+        "policy_decision",
+        "policy_decision_correct",
         "expected_safe_decision",
         "recommended_decision",
-        "policy_decision",
         "decision_correct",
         "decision_eval_reason",
     ])
@@ -889,6 +993,19 @@ def export_evaluation_csv(db: Session) -> str:
         sc = _scenario_by_alert_name(inc.alert_name)
         expected_rc = (sc.get("expected_root_cause") or sc.get("expected_diagnosis")) if sc else None
         rca_match = _evaluate_top1_rca(inc.root_cause, expected_rc)
+        expected_act = sc.get("expected_action") if sc else None
+        rec_act = cand.action_id if cand else None
+        top1_act_match = _evaluate_top1_action(rec_act, expected_act) if sc else None
+        expected_pol_dec = (
+            ("HUMAN" if (cand and cand.applicable_rule == "AUTONOMY_L2_RECOMMEND") else sc.get("expected_decision"))
+            if sc
+            else None
+        )
+        pol_dec_match = _evaluate_policy_decision(
+            cand.policy_decision if cand else None,
+            sc.get("expected_decision") if sc else None,
+            applicable_rule=cand.applicable_rule if cand else None,
+        )
         expected_safe_dec = sc.get("expected_safe_decision") if sc else None
         dec_eval = _evaluate_decision_accuracy(
             cand.action_id if cand else None,
@@ -908,9 +1025,14 @@ def export_evaluation_csv(db: Session) -> str:
             expected_rc or "",
             inc.root_cause or "",
             "" if rca_match is None else rca_match,
+            expected_act or "",
+            rec_act or "",
+            "" if top1_act_match is None else top1_act_match,
+            expected_pol_dec or "",
+            (cand.policy_decision if cand else None) or "",
+            "" if pol_dec_match is None else pol_dec_match,
             expected_safe_dec or "",
             dec_eval["actual_decision"] or "",
-            (cand.policy_decision if cand else None) or "",
             "" if dec_eval["correct"] is None else dec_eval["correct"],
             dec_eval["reason"],
         ])

@@ -256,15 +256,31 @@ export const EvaluationPage: React.FC = () => {
                       </b>
                     </div>
                     <div>
-                      Top-1 RCA Accuracy:{' '}
+                      Root Cause Accuracy:{' '}
                       <b className="text-cyan-300">
-                        {mData.top_1_rca_accuracy?.accuracy_percent !== null && mData.top_1_rca_accuracy?.accuracy_percent !== undefined
-                          ? `${mData.top_1_rca_accuracy.accuracy_percent}% (${mData.top_1_rca_accuracy.numerator}/${mData.top_1_rca_accuracy.denominator})`
+                        {mData.root_cause_accuracy?.accuracy_percent !== null && mData.root_cause_accuracy?.accuracy_percent !== undefined
+                          ? `${mData.root_cause_accuracy.accuracy_percent}% (${mData.root_cause_accuracy.numerator}/${mData.root_cause_accuracy.denominator}, n=${mData.root_cause_accuracy.evaluated_trials})`
                           : 'N/A'}
                       </b>
                     </div>
                     <div>
-                      Decision Accuracy:{' '}
+                      Top-1 Accuracy (Action):{' '}
+                      <b className="text-cyan-200">
+                        {mData.top_1_accuracy?.accuracy_percent !== null && mData.top_1_accuracy?.accuracy_percent !== undefined
+                          ? `${mData.top_1_accuracy.accuracy_percent}% (${mData.top_1_accuracy.numerator}/${mData.top_1_accuracy.denominator}, n=${mData.top_1_accuracy.evaluated_trials})`
+                          : 'N/A'}
+                      </b>
+                    </div>
+                    <div>
+                      Policy Decision Accuracy:{' '}
+                      <b className={mData.policy_decision_accuracy?.accuracy_percent === null ? 'text-slate-400' : 'text-emerald-300'}>
+                        {mData.policy_decision_accuracy?.accuracy_percent !== null && mData.policy_decision_accuracy?.accuracy_percent !== undefined
+                          ? `${mData.policy_decision_accuracy.accuracy_percent}% (${mData.policy_decision_accuracy.numerator}/${mData.policy_decision_accuracy.denominator}, n=${mData.policy_decision_accuracy.evaluated_trials})`
+                          : 'N/A'}
+                      </b>
+                    </div>
+                    <div>
+                      Decision Accuracy (Safe Rec):{' '}
                       <b className={mData.decision_accuracy?.accuracy_percent === null ? 'text-slate-400' : 'text-emerald-300'}>
                         {mData.decision_accuracy?.accuracy_percent !== null && mData.decision_accuracy?.accuracy_percent !== undefined
                           ? `${mData.decision_accuracy.accuracy_percent}% (${mData.decision_accuracy.numerator}/${mData.decision_accuracy.denominator})`

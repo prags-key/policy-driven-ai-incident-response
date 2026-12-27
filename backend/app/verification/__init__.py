@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.audit import append_audit_record
 from app.config import get_settings
+from app.integrations.observability import PrometheusCollector
 from app.models import (
     ExecutionRecord,
     Incident,
@@ -52,6 +53,7 @@ def verify_and_maybe_rollback(
     incident.status = "VERIFYING"
     db.flush()
 
+    collector = PrometheusCollector()
     samples: List[Dict[str, Any]] = []
     all_passed = True
     for i in range(sample_count):
@@ -68,15 +70,21 @@ def verify_and_maybe_rollback(
             }
             all_passed = False
         else:
+            measured = collector.sample_service_metrics(db, incident.service_name)
+            within = (
+                measured["cpu_percent"] <= float(expected_targets.get("cpu_percent_max", 80.0))
+                and measured["memory_percent"] <= float(expected_targets.get("memory_percent_max", 80.0))
+                and measured["disk_percent"] <= float(expected_targets.get("disk_percent_max", 85.0))
+                and measured["p95_latency_ms"] <= float(expected_targets.get("p95_latency_ms_max", 350.0))
+                and measured["error_rate"] <= float(expected_targets.get("error_rate_max", 0.03))
+                and measured["availability"] >= float(expected_targets.get("availability_min", 0.99))
+            )
+            if not within:
+                all_passed = False
             sample = {
                 "sample_index": i + 1,
-                "cpu_percent": 36.0 + i * 0.5,
-                "memory_percent": 49.0 + i * 0.3,
-                "disk_percent": 44.0,
-                "p95_latency_ms": 128.0 + i * 2.0,
-                "error_rate": 0.004,
-                "availability": 0.999,
-                "within_tolerance": True,
+                **measured,
+                "within_tolerance": within,
             }
         samples.append(sample)
 

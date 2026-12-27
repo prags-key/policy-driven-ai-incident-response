@@ -14,6 +14,30 @@ if settings.DATABASE_URL.startswith("sqlite"):
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
 
+
+def ensure_audit_append_only_triggers():
+    """Create database-level triggers preventing UPDATE or DELETE on audit_logs."""
+    if settings.DATABASE_URL.startswith("sqlite"):
+        with engine.begin() as conn:
+            conn.exec_driver_sql(
+                """
+                CREATE TRIGGER IF NOT EXISTS prevent_audit_logs_update
+                BEFORE UPDATE ON audit_logs
+                BEGIN
+                    SELECT RAISE(ABORT, 'audit_logs is append-only: UPDATE is prohibited');
+                END;
+                """
+            )
+            conn.exec_driver_sql(
+                """
+                CREATE TRIGGER IF NOT EXISTS prevent_audit_logs_delete
+                BEFORE DELETE ON audit_logs
+                BEGIN
+                    SELECT RAISE(ABORT, 'audit_logs is append-only: DELETE is prohibited');
+                END;
+                """
+            )
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
 Base = declarative_base()
 

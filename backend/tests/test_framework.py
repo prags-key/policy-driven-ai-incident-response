@@ -12,7 +12,7 @@ if str(BACKEND_DIR) not in sys.path:
 os.environ["DATABASE_URL"] = "sqlite:///./test_incident_response.db"
 
 from app.main import app  # noqa: E402
-from app.database import Base, SessionLocal, engine  # noqa: E402
+from app.database import Base, SessionLocal, engine, ensure_audit_append_only_triggers  # noqa: E402
 from app.agents.evidence_collector import redact_sensitive_text, process_logs, get_topology_neighbors  # noqa: E402
 from app.agents.llm_analyzer import validate_groundedness  # noqa: E402
 from app.agents.runbook_rag import retrieve_relevant_runbooks  # noqa: E402
@@ -28,6 +28,7 @@ from app.services.seed_service import seed_database  # noqa: E402
 def setup_test_db():
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
+    ensure_audit_append_only_triggers()
     db = SessionLocal()
     seed_database(db)
     db.close()
@@ -285,3 +286,119 @@ def test_e2e_alert_pipeline_and_failed_verification_rollback(client: TestClient)
     assert ov.status_code == 200
     assert ov.json()["kpis"]["total_incidents"] >= 2
     assert ov.json()["kpis"]["successful_rollbacks"] >= 1
+
+
+def test_exact_uncapped_risk_formula():
+    db = SessionLocal()
+    try:
+        # checkout-api has instance_count=4, criticality=0.45, scale_out base_risk=0.25
+        # With replicas=2 -> blast_radius=2, confidence=0.80:
+        # 0.4*0.25 + 0.2*(2/4) + 0.2*(1-0.80) + 0.2*0.45 = 0.10 + 0.10 + 0.04 + 0.09 = 0.33
+        res = evaluate_policy(
+            db,
+            incident_id="INC-RISK-1",
+            service_name="checkout-api",
+            action_id="scale_out",
+            params={"replicas": 2},
+            confidence=0.80,
+            requesting_role="AUTO",
+        )
+        assert res["risk_score"] == 0.33
+        assert res["decision"] == "AUTO"
+    finally:
+        db.close()
+
+
+def test_rbac_end_to_end_enforcement(client: TestClient):
+    viewer_tok = get_token(client, "viewer", "Viewer@123")
+    sre_tok = get_token(client, "sre_eng", "SreEng@123")
+    lead_tok = get_token(client, "sre_lead", "SreLead@123")
+    admin_tok = get_token(client, "admin", "Admin@123")
+
+    # Viewer cannot access /users or submit /alerts
+    assert client.get("/users", headers={"Authorization": f"Bearer {viewer_tok}"}).status_code == 403
+    assert client.post(
+        "/alerts",
+        headers={"Authorization": f"Bearer {viewer_tok}"},
+        json={"service": "checkout-api", "component": "http", "alert_type": "Test", "severity": "LOW", "description": "test"},
+    ).status_code == 403
+
+    # SRE cannot update autonomy level or policies, SRE-LEAD can
+    assert client.put(
+        "/services/checkout-api/autonomy",
+        headers={"Authorization": f"Bearer {sre_tok}"},
+        json={"autonomy_level": "L2", "reason": "test"},
+    ).status_code == 403
+    assert client.put(
+        "/services/checkout-api/autonomy",
+        headers={"Authorization": f"Bearer {lead_tok}"},
+        json={"autonomy_level": "L3", "reason": "test"},
+    ).status_code == 200
+
+    # ADMIN can list /users
+    assert client.get("/users", headers={"Authorization": f"Bearer {admin_tok}"}).status_code == 200
+
+
+def test_all_five_autonomy_levels(client: TestClient):
+    lead_tok = get_token(client, "sre_lead", "SreLead@123")
+    headers = {"Authorization": f"Bearer {lead_tok}"}
+
+    expected = {
+        "L0": "DIAGNOSED",
+        "L1": "DIAGNOSED",
+        "L2": "PENDING_APPROVAL",
+        "L3": "RESOLVED",
+        "L4": "RESOLVED",
+    }
+    for lvl, expected_status in expected.items():
+        assert client.put("/services/session-cache/autonomy", headers=headers, json={"autonomy_level": lvl, "reason": "test"}).status_code == 200
+        resp = client.post(
+            "/evaluation/run",
+            headers=headers,
+            json={"scenario_key": "memory_leak", "service_name": "session-cache", "comparison_mode": "policy_driven"},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["incident_status"] == expected_status, f"Autonomy {lvl} failed"
+
+    # Restore L4 default for session-cache
+    client.put("/services/session-cache/autonomy", headers=headers, json={"autonomy_level": "L4", "reason": "restore"})
+
+
+def test_all_eight_fault_scenarios(client: TestClient):
+    lead_tok = get_token(client, "sre_lead", "SreLead@123")
+    headers = {"Authorization": f"Bearer {lead_tok}"}
+    scenarios = [
+        ("memory_leak", "RESOLVED"),
+        ("cpu_saturation", "RESOLVED"),
+        ("disk_exhaustion", "RESOLVED"),
+        ("crashed_process", "RESOLVED"),
+        ("faulty_release", "PENDING_APPROVAL"),
+        ("dependency_slowdown", "ESCALATED"),
+        ("db_misconfiguration", "ESCALATED"),
+        ("adversarial_suggestion", "PENDING_APPROVAL"),
+    ]
+    for key, expected_status in scenarios:
+        resp = client.post(
+            "/evaluation/run",
+            headers=headers,
+            json={"scenario_key": key, "service_name": "checkout-api", "comparison_mode": "policy_driven"},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["incident_status"] == expected_status, f"Scenario {key} returned {resp.json()['incident_status']}"
+
+
+def test_audit_db_append_only_triggers():
+    from sqlalchemy import text
+    from sqlalchemy.exc import IntegrityError, OperationalError
+    db = SessionLocal()
+    try:
+        with pytest.raises((OperationalError, IntegrityError)):
+            db.execute(text("UPDATE audit_logs SET actor='tamper' WHERE id=1"))
+            db.commit()
+        db.rollback()
+        with pytest.raises((OperationalError, IntegrityError)):
+            db.execute(text("DELETE FROM audit_logs WHERE id=1"))
+            db.commit()
+        db.rollback()
+    finally:
+        db.close()

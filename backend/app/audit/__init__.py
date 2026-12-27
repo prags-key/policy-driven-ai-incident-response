@@ -1,5 +1,6 @@
 import hashlib
 import json
+import threading
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -7,6 +8,8 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import AuditLog
+
+_AUDIT_WRITE_LOCK = threading.Lock()
 
 
 def canonical_serialize(record_dict: Dict[str, Any]) -> str:
@@ -34,48 +37,49 @@ def append_audit_record(
     verification: Optional[Dict[str, Any]] = None,
 ) -> AuditLog:
     settings = get_settings()
-    last_record = db.query(AuditLog).order_by(AuditLog.id.desc()).first()
-    prev_hash = last_record.hash if last_record else settings.AUDIT_GENESIS_HASH
+    with _AUDIT_WRITE_LOCK:
+        last_record = db.query(AuditLog).order_by(AuditLog.id.desc()).first()
+        prev_hash = last_record.hash if last_record else settings.AUDIT_GENESIS_HASH
 
-    record_id = f"AUD-{uuid.uuid4().hex[:12].upper()}"
-    ts = datetime.now(timezone.utc)
+        record_id = f"AUD-{uuid.uuid4().hex[:12].upper()}"
+        ts = datetime.now(timezone.utc)
 
-    hash_input = {
-        "record_id": record_id,
-        "incident_id": incident_id,
-        "stage": stage,
-        "timestamp": ts.isoformat(),
-        "actor": actor,
-        "payload": payload,
-        "decision": decision,
-        "rule": rule,
-        "risk": risk,
-        "blast_radius": blast_radius,
-        "prior_state": prior_state,
-        "verification": verification,
-    }
-    current_hash = compute_record_hash(prev_hash, hash_input)
+        hash_input = {
+            "record_id": record_id,
+            "incident_id": incident_id,
+            "stage": stage,
+            "timestamp": ts.isoformat(),
+            "actor": actor,
+            "payload": payload,
+            "decision": decision,
+            "rule": rule,
+            "risk": risk,
+            "blast_radius": blast_radius,
+            "prior_state": prior_state,
+            "verification": verification,
+        }
+        current_hash = compute_record_hash(prev_hash, hash_input)
 
-    entry = AuditLog(
-        record_id=record_id,
-        incident_id=incident_id,
-        stage=stage,
-        timestamp=ts,
-        actor=actor,
-        payload=payload,
-        decision=decision,
-        rule=rule,
-        risk=risk,
-        blast_radius=blast_radius,
-        prior_state=prior_state,
-        verification=verification,
-        prev_hash=prev_hash,
-        hash=current_hash,
-    )
-    db.add(entry)
-    db.commit()
-    db.refresh(entry)
-    return entry
+        entry = AuditLog(
+            record_id=record_id,
+            incident_id=incident_id,
+            stage=stage,
+            timestamp=ts,
+            actor=actor,
+            payload=payload,
+            decision=decision,
+            rule=rule,
+            risk=risk,
+            blast_radius=blast_radius,
+            prior_state=prior_state,
+            verification=verification,
+            prev_hash=prev_hash,
+            hash=current_hash,
+        )
+        db.add(entry)
+        db.commit()
+        db.refresh(entry)
+        return entry
 
 
 def verify_audit_chain(db: Session) -> Dict[str, Any]:

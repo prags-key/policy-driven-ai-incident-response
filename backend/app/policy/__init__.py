@@ -94,7 +94,7 @@ def evaluate_policy(
     )
     risk_score = round(
         w1 * base_risk
-        + w2 * min(1.0, blast_radius / instance_count)
+        + w2 * (blast_radius / instance_count)
         + w3 * (1.0 - max(0.0, min(1.0, confidence)))
         + w4 * criticality,
         4,
